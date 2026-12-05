@@ -1,0 +1,2 @@
+tier = "visual"
+changelog = "First release: logs a greeting on load and a goodbye on shutdown."

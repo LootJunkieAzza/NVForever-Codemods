@@ -1,0 +1,10 @@
+id = "hello"
+name = "Hello"
+version = "0.1.0"
+api = "0.1"
+component = "mod.wasm"
+authors = ["NVForever contributors"]
+license = "MIT OR Apache-2.0"
+description = "Says hello in the log when it loads and goodbye when the game closes. The smallest working code mod, to copy from."
+permissions = []
+function-prefix = "Hello_"
