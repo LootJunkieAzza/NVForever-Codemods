@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// The always-granted part of nvforever:api 0.1, as docs/design/code-mods.md
-// sections 8.1, 8.2 and 8.12 of the NVForever repository describe it. Copy the
-// engine's own WIT here once it is published with the SDK.
+// A copy of schemas/codemod/wit/world.wit in the NVForever repository (API 0.1,
+// phase M1: the interfaces every code mod gets). Keep it identical to the engine's.
 package nvforever:api@0.1.0;
 
 interface types {
