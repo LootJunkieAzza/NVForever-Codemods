@@ -36,6 +36,13 @@ pub const SQUARE_SLOW: f32 = 60.0;
 pub const SQUARE_IN: f32 = 6.0;
 pub const SQUARE_OUT: f32 = 3.5;
 pub const SQUARE_AIR: f32 = 14.0;
+/// Getting on (the front foot steps up onto the deck) and off, seconds.
+pub const MOUNT_SECS: f32 = 0.45;
+pub const DISMOUNT_SECS: f32 = 0.4;
+/// A bail: the body goes down this fast, and gets up over the bail's last this-many
+/// seconds (then steps back on).
+pub const FALL_SECS: f32 = 0.25;
+pub const GETUP_SECS: f32 = 0.6;
 
 #[derive(Clone, Debug, Default)]
 pub struct Body {
@@ -48,6 +55,9 @@ pub struct Body {
     arms_v: f32,
     head_down: f32,
     square: f32,
+    /// 0 off the board (the calm stance) .. 1 on it.
+    on: f32,
+    fallen: f32,
     /// Seconds since the last push.
     since_push: f32,
     started: bool,
@@ -55,9 +65,45 @@ pub struct Body {
 
 impl Body {
     /// The pose input for this frame. `winding`: a pop is being held (the keyboard's
-    /// Space down). `airborne`/`bailed` from the rider's state.
+    /// Space down). `airborne` from the rider's state.
     pub fn step(&mut self, dt: f32, f: &Frame, airborne: bool, winding: bool, fall_speed: f32) -> PoseInput {
+        self.step_with(dt, f, airborne, winding, fall_speed, Moment::Riding)
+    }
+
+    /// Stepped off the board all the way: the game's own animation can have the body.
+    pub fn off(&self) -> bool {
+        self.on <= 0.0 && self.fallen <= 0.0
+    }
+
+    /// How far on the board the body is (0 .. 1): the board is under the feet at 1.
+    pub fn on(&self) -> f32 {
+        self.on
+    }
+
+    /// As [`Body::step`], also getting off and falling.
+    pub fn step_with(&mut self, dt: f32, f: &Frame, airborne: bool, winding: bool, fall_speed: f32, moment: Moment) -> PoseInput {
         let dt = if dt.is_finite() { dt.clamp(0.0, 0.1) } else { 0.0 };
+        match moment {
+            Moment::Riding => {
+                self.on = (self.on + dt / MOUNT_SECS).min(1.0);
+                self.fallen = (self.fallen - dt / GETUP_SECS).max(0.0);
+            }
+            Moment::Leaving => {
+                self.on = (self.on - dt / DISMOUNT_SECS).max(0.0);
+                self.since_push = 0.0;
+            }
+            Moment::Bailed { left } => {
+                // Down fast; up again over the bail's last moments, standing, then on.
+                self.on = (self.on - dt / FALL_SECS).max(0.0);
+                self.fallen = if left > GETUP_SECS {
+                    (self.fallen + dt / FALL_SECS).min(1.0)
+                } else {
+                    self.fallen.min((left / GETUP_SECS).max(0.0))
+                };
+                self.push = None;
+                self.since_push = 0.0;
+            }
+        }
         for e in &f.events {
             match e {
                 Event::Push => {
@@ -158,8 +204,20 @@ impl Body {
             // The shoulders turn against the board's spin.
             twist: -f.board.yaw.sin() * 0.25,
             square: self.square,
+            blend: self.on,
+            fallen: self.fallen,
         }
     }
+}
+
+/// Where the rider is, for the body's transitions.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Moment {
+    Riding,
+    /// Stepping off (the board stays where it is).
+    Leaving,
+    /// Bailed, with this many seconds left before getting back on.
+    Bailed { left: f32 },
 }
 
 #[cfg(test)]
@@ -270,6 +328,44 @@ mod tests {
             sq = b.step(1.0 / 60.0, &frame(vec![], 250.0), true, false, 0.0).square;
         }
         assert!(sq < 0.3, "in the air: {sq}");
+    }
+
+    #[test]
+    fn getting_on_takes_a_moment_and_a_bail_goes_down_then_gets_up_and_steps_on() {
+        let mut b = Body::default();
+        let first = b.step(1.0 / 60.0, &frame(vec![], 0.0), false, false, 0.0);
+        assert!(first.blend < 0.1, "{}", first.blend);
+        let mut p = first;
+        for _ in 0..30 {
+            p = b.step(1.0 / 60.0, &frame(vec![], 0.0), false, false, 0.0);
+        }
+        assert!(p.blend >= 1.0 && p.fallen == 0.0);
+        // A bail of 1.6 s: down within a quarter second, up by its end.
+        let mut left = 1.6_f32;
+        let mut lowest = 1.0_f32;
+        let mut most = 0.0_f32;
+        while left > 0.0 {
+            p = b.step_with(1.0 / 60.0, &frame(vec![], 0.0), false, false, 0.0, Moment::Bailed { left });
+            if left < 1.3 {
+                lowest = lowest.min(p.blend);
+            }
+            most = most.max(p.fallen);
+            left -= 1.0 / 60.0;
+        }
+        assert!(most >= 1.0 && lowest == 0.0 && p.fallen < 0.05, "{most} {lowest} {}", p.fallen);
+        // Back on: steps on again.
+        for _ in 0..30 {
+            p = b.step(1.0 / 60.0, &frame(vec![], 0.0), false, false, 0.0);
+        }
+        assert!(p.blend >= 1.0 && p.fallen == 0.0);
+        // Getting off: square, then off within the dismount time.
+        let mut n = 0;
+        while !b.off() {
+            p = b.step_with(1.0 / 60.0, &frame(vec![], 300.0), false, false, 0.0, Moment::Leaving);
+            n += 1;
+            assert!(n < 40);
+        }
+        assert!(p.square > 0.5, "{}", p.square);
     }
 
     #[test]

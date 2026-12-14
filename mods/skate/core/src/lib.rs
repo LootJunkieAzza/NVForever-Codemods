@@ -9,6 +9,7 @@
 pub mod body;
 pub mod gesture;
 pub mod grind;
+pub mod loose;
 pub mod pose;
 pub mod quat;
 pub mod ride;

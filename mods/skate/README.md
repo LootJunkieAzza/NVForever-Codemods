@@ -17,6 +17,11 @@ NVForever issue #7302.
   - two-bone IK plants both feet on the deck with the soles flat;
   - the arms go out for balance.
   It also says where to draw the board.
+  Getting on, the weapon goes away (`player-facing.put-weapon-away`) and the front foot
+  steps up onto the deck from the standing pose; getting off, the body steps down while
+  the board rolls on (`loose.rs`). A bail throws the board, tumbling, and the rider sits
+  down hard, gets up and steps back on. The rider is built only on a calm pose read
+  with the hands down, so a weapon held out never ends up in the rider's arms.
 - `assets/`: our own board model and sounds, made from numbers by
   `tools/make_assets.py` (run it to regenerate; `--check` tells you whether the
   committed files are current). The output is byte-for-byte reproducible.

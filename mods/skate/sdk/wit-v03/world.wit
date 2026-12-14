@@ -812,6 +812,10 @@ interface player-facing {
     hold-facing: func(yaw-rad: f32) -> result<_, error>;
     // Let go at once (this frame's held heading is dropped).
     release-facing: func() -> result<_, error>;
+    // Put the player's weapon away (the game's own holster, as the Holster Weapon key
+    // does); nothing when it is already away. Consume "Attack" and "ReadyItem" to keep
+    // it away while the mod needs the hands.
+    put-weapon-away: func() -> result<_, error>;
 }
 
 // Host link surface. Optional exports are resolved separately.

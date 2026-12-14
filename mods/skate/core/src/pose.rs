@@ -36,6 +36,18 @@ pub const PUSH_CROUCH: f32 = 0.4;
 /// back foot waits on the ground between kicks (beside the board, along it).
 pub const SQUARE_TURN: f32 = 0.85;
 pub const READY_ALONG: f32 = -4.0;
+/// Getting on: how high the front foot lifts as it steps onto the deck, units.
+pub const STEP_LIFT: f32 = 12.0;
+/// The fall: sitting on the ground leaning back on the hands; the hips' height over the
+/// ground and how far behind the feet' line, the lean back (radians), how far ahead the
+/// feet land and how far apart, the chest and head curling forward to sit up.
+pub const FALL_SIT: f32 = 13.0;
+pub const FALL_BACK: f32 = 8.0;
+pub const FALL_LEAN: f32 = 1.0;
+pub const FALL_FEET: f32 = 36.0;
+pub const FALL_SPREAD: f32 = 11.0;
+pub const FALL_CURL: f32 = 0.45;
+pub const FALL_NOD: f32 = 0.3;
 /// How much of that turn the chest and head take back to look ahead.
 pub const SPINE_RETURN: f32 = 0.35;
 pub const HEAD_RETURN: f32 = 0.3;
@@ -239,6 +251,11 @@ pub struct PoseInput {
     /// 0 side-on (riding) .. 1 facing down the board with the back foot on the ground
     /// (starting off and pushing).
     pub square: f32,
+    /// 0 the calm standing pose (the game's own) .. 1 the rider's: getting on (the
+    /// front foot steps up onto the deck on the way) and off.
+    pub blend: f32,
+    /// 0 .. 1 toward lying fallen on the ground (a bail), over everything else.
+    pub fallen: f32,
 }
 
 impl Default for PoseInput {
@@ -260,12 +277,14 @@ impl Default for PoseInput {
             head_down: 0.0,
             twist: 0.0,
             square: 0.0,
+            blend: 1.0,
+            fallen: 0.0,
         }
     }
 }
 
 impl PoseInput {
-    const FIELDS: usize = 23;
+    const FIELDS: usize = 25;
 
     /// The input as bytes, to hand from the gameplay tier to the visual tier (the
     /// engine runs them as separate instances; little-endian f32s).
@@ -278,6 +297,7 @@ impl PoseInput {
             flag(self.airborne), flag(self.regular), self.push, self.look, self.bob,
             self.deck_at.x, self.deck_at.y, self.deck_at.z,
             self.torso, self.arms, self.arm_swing, self.head_down, self.twist, self.square,
+            self.blend, self.fallen,
         ]
         .iter()
         .flat_map(|f| f.to_le_bytes())
@@ -308,6 +328,8 @@ impl PoseInput {
             head_down: f[20],
             twist: f[21],
             square: f[22],
+            blend: f[23],
+            fallen: f[24],
         })
     }
 }
@@ -327,6 +349,8 @@ pub fn solve(rig: &Rig, skel: &Skeleton, base: &[Xf], input: &PoseInput) -> Opti
     }
     let crouch = finite_or(input.crouch, 0.0).clamp(0.0, 1.0);
     let lean = finite_or(input.lean, 0.0).clamp(-0.6, 0.6);
+    let on = finite_or(input.blend, 1.0).clamp(0.0, 1.0);
+    let fallen = finite_or(input.fallen, 0.0).clamp(0.0, 1.0);
     let normal = input.normal.normalized_or(Vec3::UP);
     let normal = if normal.z < 0.3 { Vec3::UP } else { normal };
     let mut local = base.to_vec();
@@ -405,6 +429,7 @@ pub fn solve(rig: &Rig, skel: &Skeleton, base: &[Xf], input: &PoseInput) -> Opti
     // off to the toe side, drives back along the ground and steps on again.
     let facing = turn.rotate(travel);
     let toe = Quat::from_axis_angle(Vec3::UP, side_turn).rotate(travel);
+    let mut front_goal = None;
     for (side, leg) in rig.legs.iter().enumerate() {
         let front = (side == 0) == input.regular;
         let along = if front { FOOT_FROM_MIDDLE } else { -FOOT_FROM_MIDDLE };
@@ -416,6 +441,9 @@ pub fn solve(rig: &Rig, skel: &Skeleton, base: &[Xf], input: &PoseInput) -> Opti
             sole = deck_at + if push > 0.0 { push_sole(push, rest, toe, normal) } else { rest };
         }
         let target = sole + deck_frame.rotate(Vec3::UP) * leg.ankle;
+        if front {
+            front_goal = Some((side, target));
+        }
         // Knees toward the toes; in the air up toward the chest as well.
         let pole = facing + if input.airborne { Vec3::UP * 0.6 } else { Vec3::ZERO };
         two_bone_ik(skel, &mut local, &mut world, leg, target, pole);
@@ -450,10 +478,77 @@ pub fn solve(rig: &Rig, skel: &Skeleton, base: &[Xf], input: &PoseInput) -> Opti
         set_world(skel, &mut local, &mut world, f, w);
     }
 
+    // Getting on and off: from the calm stance; a fall: over all of it.
+    if on < 1.0 {
+        local = mix_pose(base, &local, ease(on));
+        // The front foot steps from where it stands up and onto the deck.
+        if let Some((side, goal)) = front_goal {
+            let leg = &rig.legs[side];
+            let from = skel.world(base)[leg.foot].pos;
+            let mut world = skel.world(&local);
+            let at = from + (goal - from) * ease(on) + Vec3::UP * ((std::f32::consts::PI * on).sin() * STEP_LIFT);
+            two_bone_ik(skel, &mut local, &mut world, leg, at, facing + Vec3::UP * 0.3);
+        }
+    }
+    if fallen > 0.0 {
+        let fall = fall_pose(rig, skel, base);
+        local = mix_pose(&local, &fall, ease(fallen));
+    }
     if local.iter().any(|x| !x.rot.is_finite() || !x.pos.is_finite()) {
         return None;
     }
     Some(PoseOut { local, board })
+}
+
+fn ease(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Each bone part way from `a` to `b` (both local poses of one skeleton).
+fn mix_pose(a: &[Xf], b: &[Xf], t: f32) -> Vec<Xf> {
+    a.iter()
+        .zip(b)
+        .map(|(a, b)| Xf { rot: a.rot.nlerp(b.rot, t), pos: a.pos + (b.pos - a.pos) * t })
+        .collect()
+}
+
+/// Fallen off: sitting on the ground, leaning back on the hands, legs out ahead with the
+/// knees up, the chest and head curled forward. In model space (+y the way the body
+/// faces), built on `base` (the calm pose).
+pub fn fall_pose(rig: &Rig, skel: &Skeleton, base: &[Xf]) -> Vec<Xf> {
+    let mut local = base.to_vec();
+    let mut world = skel.world(&local);
+    let side = Vec3::new(1.0, 0.0, 0.0);
+    let p = rig.hips;
+    let back = Quat::from_axis_angle(side, FALL_LEAN);
+    let at = Vec3::new(world[p].pos.x, world[p].pos.y - FALL_BACK, FALL_SIT);
+    let hips = Xf { rot: (back * world[p].rot).normalized(), pos: at };
+    set_world(skel, &mut local, &mut world, p, hips);
+    for (bone, angle) in [(rig.chest, -FALL_CURL), (rig.head, -FALL_NOD)] {
+        if let Some(b) = bone {
+            let w = Xf { rot: (Quat::from_axis_angle(side, angle) * world[b].rot).normalized(), pos: world[b].pos };
+            set_world(skel, &mut local, &mut world, b, w);
+        }
+    }
+    for leg in &rig.legs {
+        let x = if world[leg.thigh].pos.x < world[p].pos.x { -FALL_SPREAD } else { FALL_SPREAD };
+        let target = Vec3::new(x, FALL_FEET, leg.ankle);
+        two_bone_ik(skel, &mut local, &mut world, leg, target, Vec3::UP + Vec3::new(0.0, 0.3, 0.0));
+        let f = leg.foot;
+        let flat = Quat::from_to(world[f].rot.rotate(leg.sole_up), Vec3::UP);
+        let w = Xf { rot: (flat * world[f].rot).normalized(), pos: world[f].pos };
+        set_world(skel, &mut local, &mut world, f, w);
+    }
+    for arm in rig.arms.iter().flatten() {
+        let u = arm.upper;
+        let x = if world[u].pos.x < world[p].pos.x { -1.0 } else { 1.0 };
+        let want = Vec3::new(0.45 * x, -0.55, -0.7).normalized_or(-Vec3::UP);
+        let now = world[arm.forearm].pos - world[u].pos;
+        let w = Xf { rot: (Quat::from_to(now, want) * world[u].rot).normalized(), pos: world[u].pos };
+        set_world(skel, &mut local, &mut world, u, w);
+    }
+    local
 }
 
 /// Where the pushing foot's sole is at phase `p` (0..1) of a push: from the deck down
@@ -662,6 +757,37 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn getting_on_starts_from_the_calm_pose_and_lifts_the_front_foot_on_the_way() {
+        let skel = skeleton();
+        let rig = Rig::find(&skel).unwrap();
+        let off = solve(&rig, &skel, &skel.rest, &PoseInput { blend: 0.0, ..Default::default() }).unwrap();
+        for (a, b) in off.local.iter().zip(&skel.rest) {
+            let same = |v: Vec3| a.rot.rotate(v).dot(b.rot.rotate(v)) > 0.9999;
+            assert!((a.pos - b.pos).length() < 1e-3 && same(Vec3::UP) && same(Vec3::new(0.0, 1.0, 0.0)));
+        }
+        let full = solve(&rig, &skel, &skel.rest, &PoseInput::default()).unwrap();
+        let half = solve(&rig, &skel, &skel.rest, &PoseInput { blend: 0.5, ..Default::default() }).unwrap();
+        let [lf, _] = feet(&skel, &full);
+        let [lh, _] = feet(&skel, &half);
+        assert!(lh.z > lf.z + 2.0, "the front foot is up mid-step: {lh:?} vs {lf:?}");
+    }
+
+    #[test]
+    fn fallen_the_hips_sit_low_and_back_and_the_feet_rest_ahead_on_the_ground() {
+        let skel = skeleton();
+        let rig = Rig::find(&skel).unwrap();
+        let out = solve(&rig, &skel, &skel.rest, &PoseInput { fallen: 1.0, ..Default::default() }).unwrap();
+        let w = skel.world(&out.local);
+        let pelvis = w[rig.hips].pos;
+        assert!((pelvis.z - FALL_SIT).abs() < 0.5 && pelvis.y < -FALL_BACK + 0.5, "{pelvis:?}");
+        let [l, r] = feet(&skel, &out);
+        for f in [l, r] {
+            assert!(f.y > pelvis.y + 20.0 && f.z < 12.0, "a foot out ahead on the ground: {f:?}");
+        }
+        assert!(l.x < r.x - 10.0, "apart: {l:?} {r:?}");
+    }
+
+    #[test]
     fn the_input_survives_its_bytes_and_other_lengths_are_none() {
         let input = PoseInput {
             crouch: 0.4,
@@ -680,6 +806,8 @@ pub(crate) mod tests {
             head_down: 0.2,
             twist: 0.05,
             square: 0.7,
+            blend: 0.5,
+            fallen: 0.25,
         };
         assert_eq!(PoseInput::from_bytes(&input.to_bytes()), Some(input));
         assert_eq!(PoseInput::from_bytes(&[]), None);

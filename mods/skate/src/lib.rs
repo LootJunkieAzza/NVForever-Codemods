@@ -22,12 +22,13 @@ use nvforever_codemod::visual_bones;
 use nvforever_codemod::script::{self, CallCtx, ParamType};
 use nvforever_codemod::types::{ErrorCode, Value};
 use nvforever_codemod::{export_codemod_v03, log, refs, Event};
-use skate_core::body::Body;
+use skate_core::body::{Body, Moment};
+use skate_core::loose::Loose;
 use skate_core::gesture::{Side, TrickKind};
 use skate_core::pose::{self, PoseInput, Rig, Xf};
 use skate_core::quat::Quat;
 use skate_core::ride::{Ground, RideControls};
-use skate_core::rider::{Controls, Event as RiderEvent, Rider, State};
+use skate_core::rider::{Controls, Event as RiderEvent, Frame, Rider, State};
 use skate_core::vec::Vec3;
 
 const BOARD_MESH: &str = "assets/meshes/board.glb";
@@ -105,6 +106,16 @@ struct Riding {
     body: Body,
     pose: Option<PoseInput>,
     vis: Vis,
+    /// Stepping off: the body's last moments with the board (it rolls on from under
+    /// the feet), the heading kept and the player's speed running down.
+    leaving: bool,
+    leave_heading: f32,
+    leave_vel: Vec3,
+    /// The board loose from the feet (thrown on a bail, left rolling on stepping off),
+    /// drawn here until the body is back on it.
+    loose: Option<Loose>,
+    /// Where the board was drawn last (deck top, rotation).
+    board_at: (Vec3, Quat),
 }
 
 /// What the visual tick keeps: the skeleton's layout and calm pose, and which bones it
@@ -125,7 +136,28 @@ struct Vis {
     capture: Option<Capture>,
     /// The bones the pose sets (see [`posed_bone`]).
     posed_bones: Vec<usize>,
+    /// The calm pose was read with the hands down (no weapon held out): the rider is
+    /// built on it. A pose read with a weapon out never replaces one that was.
+    good: bool,
+    /// Seconds riding while waiting for a calm pose with the hands down (the holster
+    /// clip playing).
+    waiting: f32,
 }
+
+/// The player slows to a stand this fast while stepping off (per second).
+const LEAVE_STOP: f32 = 7.0;
+/// The longest the rider waits for the hands to come down before posing anyway, s.
+const HOLSTER_WAIT: f32 = 2.5;
+/// A calm pose has its hands down when both are below the pelvis plus this, units.
+const HANDS_DOWN: f32 = 12.0;
+/// The board thrown on a bail: its share of the rider's speed, its kick up (units/s)
+/// and its tumble (radians per second).
+const THROW_SHARE: f32 = 0.9;
+const THROW_UP: f32 = 140.0;
+const THROW_SPIN: f32 = 13.0;
+/// Controls kept from the game while on the board: walking, jumping and sneaking (the
+/// same keys ride it), and drawing, firing and aiming the weapon (the hands are busy).
+const TAKEN_CONTROLS: [&str; 9] = ["Forward", "Back", "Left", "Right", "Jump", "Sneak", "Attack", "ReadyItem", "Block"];
 
 thread_local! {
     static STATE: RefCell<Riding> = RefCell::new(Riding::default());
@@ -176,7 +208,15 @@ fn board_rotation(heading: f32, board: skate_core::trick::BoardPose, normal: Vec
 }
 
 fn mount(st: &mut Riding) {
+    if st.leaving {
+        finish_dismount(st);
+    }
     let player = refs::player();
+    // The hands go to the board: the weapon is put away (the game's holster clip).
+    if let Err(e) = player_facing::put_weapon_away() {
+        warn("weapon away", e);
+    }
+    st.loose = None;
     let feet = refs::position(player).map(v).unwrap_or(st.feet);
     let velocity = physics_movement::get_velocity(player).map(v).unwrap_or_default();
     let angle = refs::angle(player).map(v).unwrap_or_default();
@@ -204,6 +244,7 @@ fn mount(st: &mut Riding) {
         visible: true,
     };
     st.board = vfx_render::spawn_mesh_instance(&spec).map_err(|e| warn("board model", e)).ok();
+    st.board_at = (feet + Vec3::UP * DECK_HEIGHT, board_rotation(heading, Default::default(), Vec3::UP));
     let roll = audio_3d::attach_sound_to_ref(
         &SoundSource::Asset("assets/sounds/roll.wav".into()),
         player,
@@ -284,7 +325,94 @@ fn film_camera(st: &mut Riding, heading: f32, dt: f32) {
     }
 }
 
+/// Step off: the body steps down over a moment while the board rolls on from under the
+/// feet ([`leave_step`]); then [`finish_dismount`].
 fn dismount(st: &mut Riding) {
+    let Some(rider) = st.rider.as_ref() else {
+        return;
+    };
+    if st.leaving {
+        return;
+    }
+    st.leaving = true;
+    st.demo = None;
+    st.leave_heading = rider.ride.heading;
+    let vel = rider.ride.velocity.horizontal();
+    st.leave_vel = vel;
+    if st.loose.is_none() {
+        let (pos, rot) = st.board_at;
+        st.loose = Some(Loose::new(pos, rot, vel, Vec3::ZERO));
+    }
+    if let Some(s) = st.sounds.take() {
+        for h in [s.roll, s.grind].into_iter().flatten() {
+            let _ = audio_3d::stop_sound(h);
+        }
+    }
+    info("stepping off the board");
+}
+
+/// The body's last moments on the board, stepping off.
+fn leave_step(st: &mut Riding, dt: f32) {
+    for control in TAKEN_CONTROLS {
+        let _ = input_camera::consume_control(control);
+    }
+    let player = refs::player();
+    st.leave_vel = st.leave_vel * (-LEAVE_STOP * dt).exp();
+    let _ = physics_movement::set_velocity(player, w(Vec3::new(st.leave_vel.x, st.leave_vel.y, STICK_DOWN)));
+    let _ = player_facing::hold_facing(st.leave_heading);
+    draw_loose_board(st, dt, None);
+    let calm = Frame {
+        displacement: Vec3::ZERO,
+        facing: st.leave_heading,
+        board: Default::default(),
+        crouch: 0.0,
+        lean: 0.0,
+        normal: st.ground_normal.unwrap_or(Vec3::UP),
+        speed: 0.0,
+        events: Vec::new(),
+    };
+    let mut p = st.body.step_with(dt, &calm, false, false, 0.0, Moment::Leaving);
+    p.deck_at = st.feet;
+    st.pose = Some(p);
+    publish_pose(st.pose);
+    if st.body.off() {
+        finish_dismount(st);
+    }
+}
+
+/// The board loose from the feet, moved on by its own physics and drawn; `back_on`: the
+/// deck under the feet and how far on the body is (the board slides back under them as
+/// the rider steps on, then is held there again).
+fn draw_loose_board(st: &mut Riding, dt: f32, back_on: Option<(Vec3, Quat, f32)>) {
+    let Some(l) = st.loose.as_mut() else {
+        return;
+    };
+    let mut world = |from: Vec3, to: Vec3| -> Option<Vec3> {
+        match spatial_query::raycast(w(from), w(to)) {
+            Ok(Some(h)) => Some(v(h.point)),
+            _ => None,
+        }
+    };
+    l.step(dt, &mut world);
+    let (mut pos, mut rot) = (l.pos, l.rot);
+    if let Some((deck, under, on)) = back_on {
+        let t = on * on * (3.0 - 2.0 * on);
+        pos = pos + (deck - pos) * t;
+        rot = rot.nlerp(under, t);
+        if on >= 1.0 {
+            st.loose = None;
+        }
+    }
+    st.board_at = (pos, rot);
+    if let Some(b) = &st.board {
+        let tf = Transform { translation: w(pos), rotation: wq(rot), scale: BOARD_SCALE };
+        let _ = vfx_render::update_mesh_instance(*b, tf, true);
+    }
+}
+
+fn finish_dismount(st: &mut Riding) {
+    st.leaving = false;
+    st.loose = None;
     if st.rider.take().is_none() {
         return;
     }
@@ -301,6 +429,15 @@ fn dismount(st: &mut Riding) {
     let _ = input_camera::clear_camera_layer(CAMERA_LAYER);
     let _ = player_facing::release_facing();
     info("off the board");
+}
+
+/// The board thrown off on a bail: on with the rider's speed, kicked up, tumbling end
+/// over end and a little round.
+fn thrown_board(at: (Vec3, Quat), velocity: Vec3, heading: f32) -> Loose {
+    let along = Vec3::from_heading(heading);
+    let across = Vec3::new(along.y, -along.x, 0.0);
+    let spin = (across * 0.8 + Vec3::UP * 0.6).normalized_or(across) * THROW_SPIN;
+    Loose::new(at.0, at.1, velocity.horizontal() * THROW_SHARE + Vec3::UP * THROW_UP, spin)
 }
 
 fn hidden() -> Transform {
@@ -389,6 +526,13 @@ fn frame(st: &mut Riding, dt: f32) {
     if st.rider.is_none() {
         return;
     }
+    if let Ok(p) = refs::position(refs::player()) {
+        st.feet = v(p);
+    }
+    if st.leaving {
+        leave_step(st, dt);
+        return;
+    }
     let player = refs::player();
     // The player's live position: the movement tick's feet are not sent in the air.
     if let Ok(p) = refs::position(player) {
@@ -399,7 +543,7 @@ fn frame(st: &mut Riding, dt: f32) {
     };
     // The game's own walking, jumping and sneaking stay off while riding: the same keys
     // and stick steer, push and pop the board.
-    for control in ["Forward", "Back", "Left", "Right", "Jump", "Sneak"] {
+    for control in TAKEN_CONTROLS {
         let _ = input_camera::consume_control(control);
     }
     // How last frame's move went: a wall or a drop shows as a gap between asked and done.
@@ -436,6 +580,7 @@ fn frame(st: &mut Riding, dt: f32) {
             if let RiderEvent::Bail(reason) = e {
                 info(&format!("bail: {reason:?}"));
                 one_shot("bail", st.feet, 1.0, 1.0);
+                st.loose = Some(thrown_board(st.board_at, rider.ride.velocity, rider.ride.heading));
             }
         }
     }
@@ -501,10 +646,7 @@ fn frame(st: &mut Riding, dt: f32) {
     st.wanted = Some(vel * dt);
     // The body faces along the board (the pose turns the hips side-on); while bailed
     // the look input has it.
-    let bailed = matches!(state, State::Bailed { .. });
-    if !bailed {
-        let _ = player_facing::hold_facing(out.facing);
-    }
+    let _ = player_facing::hold_facing(out.facing);
 
     if st.trace {
         st.trace_t += dt;
@@ -546,24 +688,36 @@ fn frame(st: &mut Riding, dt: f32) {
     let heading = rider.ride.heading;
     let rot = board_rotation(heading, out.board, out.normal);
     let deck = st.feet + Vec3::UP * (DECK_HEIGHT + out.board.lift);
-    if let Some(b) = &st.board {
-        let tf = Transform { translation: w(deck), rotation: wq(rot), scale: BOARD_SCALE };
-        let shown = !matches!(state, State::Bailed { .. });
-        let _ = vfx_render::update_mesh_instance(*b, tf, shown);
+    let bailed = matches!(state, State::Bailed { .. });
+    for e in &out.events {
+        if let RiderEvent::Bail(_) = e {
+            st.loose = Some(thrown_board(st.board_at, out.displacement * (1.0 / dt), heading));
+        }
+    }
+    if st.loose.is_some() {
+        // Thrown off, or sliding back under the feet as the rider steps on again.
+        let back_on = (!bailed).then(|| (deck, rot, st.body.on()));
+        draw_loose_board(st, dt, back_on);
+    } else {
+        st.board_at = (deck, rot);
+        if let Some(b) = &st.board {
+            let tf = Transform { translation: w(deck), rotation: wq(rot), scale: BOARD_SCALE };
+            let _ = vfx_render::update_mesh_instance(*b, tf, true);
+        }
     }
 
-    // The body's pose, handed to the visual tick (its own instance).
-    st.pose = if bailed {
-        None
-    } else {
-        // The board's ground point in the world; the visual tick makes it model space.
-        let mut p = st.body.step(dt, &out, state == State::Air, pressed("Skate_Pop"), fall_speed);
-        p.deck_at = st.feet;
-        Some(p)
+    // The body's pose, handed to the visual tick (its own instance): on a bail it goes
+    // down, gets up and steps back on.
+    let moment = match state {
+        State::Bailed { left } => Moment::Bailed { left },
+        _ => Moment::Riding,
     };
+    let mut p = st.body.step_with(dt, &out, state == State::Air, pressed("Skate_Pop"), fall_speed, moment);
+    // The board's ground point in the world; the visual tick makes it model space.
+    p.deck_at = st.feet;
+    st.pose = Some(p);
     publish_pose(st.pose);
     if st.film {
-        let heading = rider.ride.heading;
         film_camera(st, heading, dt);
     }
 
@@ -614,8 +768,11 @@ fn frame(st: &mut Riding, dt: f32) {
 /// Hand the pose to the visual tick; none: the game's animation has the body.
 fn publish_pose(pose: Option<PoseInput>) {
     let bytes = pose.map(|p| p.to_bytes()).unwrap_or_default();
-    if let Err(e) = visual_share::publish(&bytes) {
-        warn("pose to the visual tick", e);
+    match visual_share::publish(&bytes) {
+        // The game is closing: nothing to hand over.
+        Err(e) if e.code == ErrorCode::WrongStage => {}
+        Err(e) => warn("pose to the visual tick", e),
+        Ok(()) => {}
     }
 }
 
@@ -652,6 +809,17 @@ fn posed_bone(name: &str) -> bool {
     name.starts_with("Bip01") && !name.contains("Finger") && !name.contains("Xtra")
 }
 
+/// Both hands hang below the hips (no weapon held out, no fists up).
+fn hands_down(skel: &pose::Skeleton) -> bool {
+    let world = skel.world(&skel.rest);
+    let Some(pelvis) = skel.find("Bip01 Pelvis").map(|i| world[i].pos.z) else {
+        return true;
+    };
+    ["Bip01 L Hand", "Bip01 R Hand"]
+        .iter()
+        .all(|n| skel.find(n).is_none_or(|i| world[i].pos.z < pelvis + HANDS_DOWN))
+}
+
 /// Read some more of the calm pose; true once it is complete and installed.
 fn capture_step(sk: &visual_bones::Skeleton, vis: &mut Vis, still: bool) -> bool {
     let cap = vis.capture.get_or_insert_with(|| {
@@ -669,9 +837,16 @@ fn capture_step(sk: &visual_bones::Skeleton, vis: &mut Vis, still: bool) -> bool
         return false;
     }
     let cap = vis.capture.take().expect("capture in progress");
+    let skel = model_skeleton(cap.names.clone(), cap.parents.clone(), &cap.live);
+    let good = hands_down(&skel);
+    if !good && vis.good {
+        // A weapon held out: keep the calm pose read with the hands down.
+        vis.since_capture = 0.0;
+        return true;
+    }
+    vis.good = good;
     vis.scales = cap.live.iter().map(|t| t.scale).collect();
     vis.posed_bones = cap.names.iter().enumerate().filter(|(_, n)| posed_bone(n)).map(|(i, _)| i).collect();
-    let skel = model_skeleton(cap.names, cap.parents, &cap.live);
     vis.rig = Rig::find(&skel);
     vis.pelvis = sk.bone("Bip01 Pelvis");
     vis.skel = Some(skel);
@@ -693,11 +868,13 @@ fn visual(st: &mut Riding, dt: f32) {
         vis.rig = None;
         vis.capture = None;
         vis.posed.clear();
+        vis.good = false;
     }
     // The visual instance shares no memory with gameplay: the pose comes by
     // visual-share.
     let pose = visual_share::latest().ok().flatten().and_then(|b| PoseInput::from_bytes(&b));
     let Some(mut input) = pose else {
+        vis.waiting = 0.0;
         for b in vis.posed.drain(..) {
             sk.clear_override(b);
         }
@@ -709,8 +886,13 @@ fn visual(st: &mut Riding, dt: f32) {
         }
         return;
     };
-    if vis.skel.is_none() {
-        // Riding before any pose was read: read this one over the next ticks.
+    if vis.skel.is_none() || (!vis.good && vis.waiting < HOLSTER_WAIT) {
+        // Riding before a calm pose with the hands down was read (the weapon still
+        // being put away): the game's animation has the body while one is read.
+        vis.waiting += if dt.is_finite() { dt.max(0.0) } else { 0.0 };
+        for b in vis.posed.drain(..) {
+            sk.clear_override(b);
+        }
         capture_step(&sk, vis, false);
         return;
     }
@@ -785,12 +967,12 @@ impl CodeModV03 for Skate {
         STATE.with(|s| {
             let mut st = s.borrow_mut();
             if id == st.fn_toggle {
-                if st.rider.is_some() {
+                if st.rider.is_some() && !st.leaving {
                     dismount(&mut st);
                 } else {
                     mount(&mut st);
                 }
-                Ok(Value::Int(i32::from(st.rider.is_some())))
+                Ok(Value::Int(i32::from(st.rider.is_some() && !st.leaving)))
             } else if id == st.fn_trace {
                 st.trace = !st.trace;
                 st.trace_t = 0.0;
@@ -805,7 +987,7 @@ impl CodeModV03 for Skate {
                 info(if st.film { "filmer camera on" } else { "filmer camera off" });
                 Ok(Value::Int(i32::from(st.film)))
             } else if id == st.fn_demo {
-                if st.rider.is_none() {
+                if st.rider.is_none() || st.leaving {
                     mount(&mut st);
                 }
                 st.demo = Some(Demo::default());
@@ -826,7 +1008,7 @@ impl CodeModV03 for Skate {
             STATE.with(|s| {
                 let mut st = s.borrow_mut();
                 if input_camera::just_pressed("Skate_Toggle") || input_camera::just_pressed("Skate_TogglePad") {
-                    if st.rider.is_some() {
+                    if st.rider.is_some() && !st.leaving {
                         dismount(&mut st);
                     } else {
                         mount(&mut st);
@@ -855,7 +1037,7 @@ impl CodeModV03 for Skate {
     }
 
     fn on_shutdown() {
-        STATE.with(|s| dismount(&mut s.borrow_mut()));
+        STATE.with(|s| finish_dismount(&mut s.borrow_mut()));
     }
 }
 
