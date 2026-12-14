@@ -15,8 +15,9 @@ use crate::quat::Quat;
 use crate::trick::BoardPose;
 use crate::vec::Vec3;
 
-/// Deck top over the ground, units (~10 cm).
-pub const DECK_TOP: f32 = 7.0;
+/// Deck top over the ground, units (~9 cm): the board model's wheels reach 6.2
+/// below its deck top (tools/make_assets.py).
+pub const DECK_TOP: f32 = 6.2;
 /// Each foot's distance from the deck's middle along the board, units (~20 cm).
 pub const FOOT_FROM_MIDDLE: f32 = 14.0;
 /// The hips' turn toward the board's side, radians (a little short of square).
