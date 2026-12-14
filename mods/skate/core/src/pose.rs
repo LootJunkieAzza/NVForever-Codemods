@@ -31,6 +31,11 @@ pub const PUSH_END: f32 = -30.0;
 /// to the way of travel), and how much they drop for it (0..1 of a crouch).
 pub const PUSH_SQUARE: f32 = 0.35;
 pub const PUSH_CROUCH: f32 = 0.4;
+/// The push stance (`square` 1): how much of the side-on turn the hips give up (the
+/// rider faces nearly straight down the board, as when pushing off), and where the
+/// back foot waits on the ground between kicks (beside the board, along it).
+pub const SQUARE_TURN: f32 = 0.85;
+pub const READY_ALONG: f32 = -4.0;
 /// How much of that turn the chest and head take back to look ahead.
 pub const SPINE_RETURN: f32 = 0.35;
 pub const HEAD_RETURN: f32 = 0.3;
@@ -231,6 +236,9 @@ pub struct PoseInput {
     pub head_down: f32,
     /// The shoulders' twist against the board's own turn, radians.
     pub twist: f32,
+    /// 0 side-on (riding) .. 1 facing down the board with the back foot on the ground
+    /// (starting off and pushing).
+    pub square: f32,
 }
 
 impl Default for PoseInput {
@@ -251,12 +259,13 @@ impl Default for PoseInput {
             arm_swing: 0.0,
             head_down: 0.0,
             twist: 0.0,
+            square: 0.0,
         }
     }
 }
 
 impl PoseInput {
-    const FIELDS: usize = 22;
+    const FIELDS: usize = 23;
 
     /// The input as bytes, to hand from the gameplay tier to the visual tier (the
     /// engine runs them as separate instances; little-endian f32s).
@@ -268,7 +277,7 @@ impl PoseInput {
             self.crouch, self.lean, b.roll, b.yaw, b.pitch, b.lift, n.x, n.y, n.z,
             flag(self.airborne), flag(self.regular), self.push, self.look, self.bob,
             self.deck_at.x, self.deck_at.y, self.deck_at.z,
-            self.torso, self.arms, self.arm_swing, self.head_down, self.twist,
+            self.torso, self.arms, self.arm_swing, self.head_down, self.twist, self.square,
         ]
         .iter()
         .flat_map(|f| f.to_le_bytes())
@@ -298,6 +307,7 @@ impl PoseInput {
             arm_swing: f[19],
             head_down: f[20],
             twist: f[21],
+            square: f[22],
         })
     }
 }
@@ -340,7 +350,8 @@ pub fn solve(rig: &Rig, skel: &Skeleton, base: &[Xf], input: &PoseInput) -> Opti
 
     // Hips: turned to the board's side (squaring up mid-push), dropped, leaned.
     let side_turn = if input.regular { -STANCE_TURN } else { STANCE_TURN };
-    let stance = side_turn * (1.0 - PUSH_SQUARE * push_w);
+    let square = finite_or(input.square, 0.0).clamp(0.0, 1.0);
+    let stance = side_turn * (1.0 - PUSH_SQUARE * push_w) * (1.0 - SQUARE_TURN * square);
     let turn = Quat::from_axis_angle(Vec3::UP, stance);
     let lean_q = Quat::from_axis_angle(travel, lean);
     let p = rig.hips;
@@ -398,8 +409,11 @@ pub fn solve(rig: &Rig, skel: &Skeleton, base: &[Xf], input: &PoseInput) -> Opti
         let front = (side == 0) == input.regular;
         let along = if front { FOOT_FROM_MIDDLE } else { -FOOT_FROM_MIDDLE };
         let mut sole = deck_mid + deck_frame.rotate(travel * along) + Vec3::UP * tuck;
-        if !front && push > 0.0 {
-            sole = deck_at + push_sole(push, sole - deck_at, toe, normal);
+        if !front {
+            // Squared up, the back foot waits on the ground beside the board.
+            let rest = sole - deck_at;
+            let rest = rest + (on_ground(toe * PUSH_SIDE + travel * READY_ALONG, normal) - rest) * square;
+            sole = deck_at + if push > 0.0 { push_sole(push, rest, toe, normal) } else { rest };
         }
         let target = sole + deck_frame.rotate(Vec3::UP) * leg.ankle;
         // Knees toward the toes; in the air up toward the chest as well.
@@ -444,15 +458,16 @@ pub fn solve(rig: &Rig, skel: &Skeleton, base: &[Xf], input: &PoseInput) -> Opti
 
 /// Where the pushing foot's sole is at phase `p` (0..1) of a push: from the deck down
 /// to the ground beside the board, back along the ground, up onto the deck again.
+/// `v` dropped onto the ground plane through the model's origin (the feet).
+fn on_ground(v: Vec3, normal: Vec3) -> Vec3 {
+    let z = -(normal.x * v.x + normal.y * v.y) / normal.z.max(0.3);
+    Vec3::new(v.x, v.y, z)
+}
+
 fn push_sole(p: f32, deck: Vec3, toe: Vec3, normal: Vec3) -> Vec3 {
     let travel = Vec3::new(0.0, 1.0, 0.0);
-    let on_ground = |v: Vec3| {
-        // The ground plane through the model's origin (the feet).
-        let z = -(normal.x * v.x + normal.y * v.y) / normal.z.max(0.3);
-        Vec3::new(v.x, v.y, z)
-    };
-    let plant = on_ground(toe * PUSH_SIDE + travel * PUSH_PLANT);
-    let end = on_ground(toe * (PUSH_SIDE - 2.0) + travel * PUSH_END);
+    let plant = on_ground(toe * PUSH_SIDE + travel * PUSH_PLANT, normal);
+    let end = on_ground(toe * (PUSH_SIDE - 2.0) + travel * PUSH_END, normal);
     let ease = |t: f32| t * t * (3.0 - 2.0 * t);
     let arc = |t: f32, h: f32| Vec3::UP * ((std::f32::consts::PI * t).sin() * h);
     let mix = |a: Vec3, b: Vec3, t: f32| a + (b - a) * t;
@@ -629,6 +644,24 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn squared_up_the_body_faces_down_the_board_and_the_back_foot_waits_on_the_ground() {
+        let skel = skeleton();
+        let rig = Rig::find(&skel).unwrap();
+        let out = solve(&rig, &skel, &skel.rest, &PoseInput { square: 1.0, ..Default::default() }).unwrap();
+        let w = skel.world(&out.local);
+        let hips = w[skel.find("Bip01 R Thigh").unwrap()].pos - w[skel.find("Bip01 L Thigh").unwrap()].pos;
+        // Facing +y: the hip line runs across the board (x), not along it.
+        assert!(hips.x.abs() > hips.y.abs() * 3.0, "{hips:?}");
+        let [l, r] = feet(&skel, &out);
+        assert!((l.y - FOOT_FROM_MIDDLE).abs() < 1.0 && l.z > DECK_TOP + 7.0, "front foot on the deck {l:?}");
+        assert!(r.z < 8.0 + 1.0 && (r.x - PUSH_SIDE).abs() < 1.0, "back foot on the ground beside {r:?}");
+        // A push from there kicks back along the ground and comes back to wait.
+        let mid = solve(&rig, &skel, &skel.rest, &PoseInput { square: 1.0, push: 0.5, ..Default::default() }).unwrap();
+        let [_, rm] = feet(&skel, &mid);
+        assert!(rm.y < r.y - 10.0 && rm.z < 9.0, "kicking back {rm:?}");
+    }
+
+    #[test]
     fn the_input_survives_its_bytes_and_other_lengths_are_none() {
         let input = PoseInput {
             crouch: 0.4,
@@ -646,6 +679,7 @@ pub(crate) mod tests {
             arm_swing: -0.1,
             head_down: 0.2,
             twist: 0.05,
+            square: 0.7,
         };
         assert_eq!(PoseInput::from_bytes(&input.to_bytes()), Some(input));
         assert_eq!(PoseInput::from_bytes(&[]), None);

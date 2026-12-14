@@ -29,6 +29,13 @@ pub const ARMS_LAND_KICK: f32 = 3.0;
 /// The upper body's bend: standing, and added by a full crouch.
 pub const TORSO_STAND: f32 = 0.12;
 pub const TORSO_CROUCH: f32 = 0.5;
+/// The push stance: held this long after the last push, and whenever slower than
+/// `SQUARE_SLOW` (starting off); how fast the body turns to it and back, per second.
+pub const SQUARE_HOLD: f32 = 0.6;
+pub const SQUARE_SLOW: f32 = 60.0;
+pub const SQUARE_IN: f32 = 6.0;
+pub const SQUARE_OUT: f32 = 3.5;
+pub const SQUARE_AIR: f32 = 14.0;
 
 #[derive(Clone, Debug, Default)]
 pub struct Body {
@@ -40,6 +47,10 @@ pub struct Body {
     arms: f32,
     arms_v: f32,
     head_down: f32,
+    square: f32,
+    /// Seconds since the last push.
+    since_push: f32,
+    started: bool,
 }
 
 impl Body {
@@ -49,7 +60,10 @@ impl Body {
         let dt = if dt.is_finite() { dt.clamp(0.0, 0.1) } else { 0.0 };
         for e in &f.events {
             match e {
-                Event::Push => self.push = Some(0.0),
+                Event::Push => {
+                    self.push = Some(0.0);
+                    self.since_push = 0.0;
+                }
                 Event::Pop(_) => {
                     self.crouch_v += POP_KICK;
                     self.arms_v += ARMS_POP_KICK;
@@ -88,6 +102,20 @@ impl Body {
                 0.0
             }
         };
+
+        // Facing down the board to start off and while pushing; side-on to ride, to set
+        // up a pop and in the air.
+        self.since_push += dt;
+        let pushing = self.since_push < SQUARE_HOLD || speed < SQUARE_SLOW;
+        let square_target = if pushing && !airborne && !winding && f.crouch < 0.5 { 1.0 } else { 0.0 };
+        if !self.started {
+            // Getting on: one foot on the board, the other on the ground, as you start.
+            self.started = true;
+            self.square = square_target;
+        }
+        // Popped while squared up: the body whips round side-on in the air.
+        let rate = if square_target > self.square { SQUARE_IN } else if airborne { SQUARE_AIR } else { SQUARE_OUT };
+        self.square += (square_target - self.square) * (rate * dt).min(1.0);
 
         let look_target = (f.lean * 1.1).clamp(-0.5, 0.5);
         self.look += (look_target - self.look) * (4.0 * dt).min(1.0);
@@ -129,6 +157,7 @@ impl Body {
             head_down: self.head_down,
             // The shoulders turn against the board's spin.
             twist: -f.board.yaw.sin() * 0.25,
+            square: self.square,
         }
     }
 }
@@ -210,6 +239,37 @@ mod tests {
         assert!(high > calm.arms + 0.4, "{high} vs {}", calm.arms);
         let wound = (0..30).map(|_| b.step(1.0 / 60.0, &frame(vec![], 0.0), false, true, 0.0)).last().unwrap();
         assert!(wound.torso > calm.torso + 0.2);
+    }
+
+    #[test]
+    fn the_rider_starts_off_facing_forward_and_turns_side_on_once_rolling() {
+        let mut b = Body::default();
+        let first = b.step(1.0 / 60.0, &frame(vec![], 0.0), false, false, 0.0);
+        assert!(first.square > 0.99, "on the board standing: {}", first.square);
+        // Pushing up to speed: still square.
+        let mut sq = 0.0;
+        for i in 0..90 {
+            let ev = if i % 33 == 0 { vec![Event::Push] } else { vec![] };
+            sq = b.step(1.0 / 60.0, &frame(ev, 250.0), false, false, 0.0).square;
+        }
+        assert!(sq > 0.9, "pushing: {sq}");
+        // Rolling with no push: side-on within a second.
+        for _ in 0..60 {
+            sq = b.step(1.0 / 60.0, &frame(vec![], 300.0), false, false, 0.0).square;
+        }
+        assert!(sq < 0.1, "rolling: {sq}");
+        // Holding the pop squares nothing up, even slow.
+        for _ in 0..30 {
+            sq = b.step(1.0 / 60.0, &frame(vec![], 0.0), false, true, 0.0).square;
+        }
+        assert!(sq < 0.1, "winding a pop: {sq}");
+        // A pop straight out of a push: side-on within a tenth of a second in the air.
+        let mut b = Body::default();
+        b.step(1.0 / 60.0, &frame(vec![Event::Push], 250.0), false, false, 0.0);
+        for _ in 0..6 {
+            sq = b.step(1.0 / 60.0, &frame(vec![], 250.0), true, false, 0.0).square;
+        }
+        assert!(sq < 0.3, "in the air: {sq}");
     }
 
     #[test]
