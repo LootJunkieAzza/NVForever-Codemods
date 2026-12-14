@@ -38,7 +38,11 @@ pub const HEAD_RETURN: f32 = 0.3;
 pub const CROUCH_DROP: f32 = 23.0;
 pub const STAND_BEND: f32 = 3.5;
 /// The feet's tuck in the air above the deck, units.
-pub const AIR_TUCK: f32 = 4.0;
+pub const AIR_TUCK: f32 = 9.0;
+/// The legs never fold past this share of their length (hip to ankle), on the ground
+/// or in the air: when the board comes up under a body that lags it, the hips rise
+/// with it instead of the knees jutting out.
+pub const MIN_LEG_REACH: f32 = 0.5;
 /// Arms: how far below level they hang, radians, calm and at full balance.
 pub const ARM_DROP_CALM: f32 = 0.8;
 pub const ARM_DROP_BALANCE: f32 = 0.2;
@@ -342,7 +346,19 @@ pub fn solve(rig: &Rig, skel: &Skeleton, base: &[Xf], input: &PoseInput) -> Opti
     let p = rig.hips;
     let crouch = (crouch + PUSH_CROUCH * push_w).min(1.0);
     let drop = STAND_BEND + crouch * CROUCH_DROP + finite_or(input.bob, 0.0).clamp(-6.0, 12.0);
-    let hips = Xf { rot: (lean_q * turn * world[p].rot).normalized(), pos: world[p].pos - Vec3::UP * drop };
+    let mut hips_at = world[p].pos - Vec3::UP * drop;
+    // Keep the legs from folding too far: the hip joints stay this high over the ankles.
+    let tuck = if input.airborne { AIR_TUCK } else { 0.0 };
+    if let Some(leg) = rig.legs.first() {
+        let len = (world[leg.calf].pos - world[leg.thigh].pos).length() + (world[leg.foot].pos - world[leg.calf].pos).length();
+        let hip_below_root = world[p].pos.z - world[leg.thigh].pos.z;
+        let ankle_z = deck_mid.z + tuck + leg.ankle;
+        let lowest = ankle_z + MIN_LEG_REACH * len + hip_below_root;
+        if hips_at.z < lowest {
+            hips_at.z = lowest;
+        }
+    }
+    let hips = Xf { rot: (lean_q * turn * world[p].rot).normalized(), pos: hips_at };
     set_world(skel, &mut local, &mut world, p, hips);
 
     // The upper body bends forward at the waist, toward the toes.
@@ -376,7 +392,6 @@ pub fn solve(rig: &Rig, skel: &Skeleton, base: &[Xf], input: &PoseInput) -> Opti
     // off to the toe side, drives back along the ground and steps on again.
     let facing = turn.rotate(travel);
     let toe = Quat::from_axis_angle(Vec3::UP, side_turn).rotate(travel);
-    let tuck = if input.airborne { AIR_TUCK } else { 0.0 };
     for (side, leg) in rig.legs.iter().enumerate() {
         let front = (side == 0) == input.regular;
         let along = if front { FOOT_FROM_MIDDLE } else { -FOOT_FROM_MIDDLE };
@@ -385,7 +400,8 @@ pub fn solve(rig: &Rig, skel: &Skeleton, base: &[Xf], input: &PoseInput) -> Opti
             sole = deck_at + push_sole(push, sole - deck_at, toe, normal);
         }
         let target = sole + deck_frame.rotate(Vec3::UP) * leg.ankle;
-        let pole = facing + travel * (along * 0.02);
+        // Knees toward the toes; in the air up toward the chest as well.
+        let pole = facing + if input.airborne { Vec3::UP * 0.6 } else { Vec3::ZERO };
         two_bone_ik(skel, &mut local, &mut world, leg, target, pole);
         // Sole flat on the deck.
         let f = leg.foot;
@@ -689,6 +705,22 @@ pub(crate) mod tests {
         assert!(chest(&bent).x > chest(&upright).x + 5.0, "{:?} {:?}", chest(&bent), chest(&upright));
         let raised = solve(&rig, &skel, &skel.rest, &PoseInput { arms: 1.0, ..Default::default() }).unwrap();
         assert!(fore(&raised) > fore(&upright) + 2.0);
+    }
+
+    #[test]
+    fn a_board_high_under_the_body_lifts_the_hips_instead_of_folding_the_legs() {
+        let skel = skeleton();
+        let rig = Rig::find(&skel).unwrap();
+        // The board 40 units up: the drawn body lags far below it.
+        let input = PoseInput { airborne: true, deck_at: Vec3::new(0.0, 0.0, 40.0), ..Default::default() };
+        let out = solve(&rig, &skel, &skel.rest, &input).unwrap();
+        let w = skel.world(&out.local);
+        for (t, f) in [("Bip01 L Thigh", "Bip01 L Foot"), ("Bip01 R Thigh", "Bip01 R Foot")] {
+            let reach = (w[skel.find(t).unwrap()].pos - w[skel.find(f).unwrap()].pos).length();
+            assert!(reach >= MIN_LEG_REACH * 88.0 - 0.5, "{t}: {reach}");
+        }
+        let [l, _] = feet(&skel, &out);
+        assert!((l.z - (40.0 + DECK_TOP + AIR_TUCK + 8.0)).abs() < 0.5, "feet still on the board: {l:?}");
     }
 
     #[test]
