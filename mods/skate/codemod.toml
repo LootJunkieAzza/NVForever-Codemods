@@ -1,0 +1,19 @@
+id = "skate"
+name = "Skate"
+version = "0.1.0"
+api = "0.3"
+component = "mod.wasm"
+authors = ["NVForever contributors"]
+license = "MIT OR Apache-2.0"
+description = "Ride a skateboard across the Mojave: push, carve, ollie, kickflip, heelflip, shove-it and varial from the right stick's flicks, with bails. A prototype on Code Mods 0.3: feet on the board by IK, our own board model and sounds."
+permissions = [
+    "events",
+    "game.read",
+    "physics.write",
+    "input.bind",
+    "vfx.draw",
+    "audio.play",
+    "anim.rig",
+    "script.functions",
+]
+function-prefix = "Skate_"

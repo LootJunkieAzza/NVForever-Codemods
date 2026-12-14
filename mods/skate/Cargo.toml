@@ -1,0 +1,26 @@
+[package]
+name = "skate"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+skate-core = { path = "core" }
+# A copy of NVForever's guest SDK at the API this mod needs (sdk/SOURCE.md), until
+# that SDK is published.
+nvforever-codemod = { path = "sdk", default-features = false, features = ["v03"] }
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+opt-level = "s"
+panic = "abort"
+strip = "debuginfo"
+
+# Standalone workspace, not part of any above it: the mod, its core and the SDK copy.
+[workspace]
+members = ["core", "sdk"]

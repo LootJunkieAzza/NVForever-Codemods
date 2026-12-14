@@ -8,5 +8,3 @@ description = "The skate mod's riding model, trick input and tricks: plain Rust,
 
 [dependencies]
 
-# Standalone crate, not part of any workspace above it.
-[workspace]
