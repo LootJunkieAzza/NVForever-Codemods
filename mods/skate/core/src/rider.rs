@@ -15,6 +15,10 @@ pub const LAND_DROP_LIMIT: f32 = 1300.0;
 pub const BAIL_SECS: f32 = 1.6;
 /// How fast the crouch follows the set, per second.
 pub const CROUCH_RATE: f32 = 9.0;
+/// How fast the lean follows the carve, per second.
+pub const LEAN_RATE: f32 = 6.0;
+/// The most lean into a carve, radians.
+pub const MAX_LEAN: f32 = 0.5;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Controls {
@@ -66,6 +70,9 @@ pub struct Frame {
     pub board: BoardPose,
     /// 0 standing tall .. 1 fully crouched.
     pub crouch: f32,
+    /// Lean into the carve, radians, positive to the right: the lean that balances
+    /// the turn (tan = speed × turn rate / g), smoothed.
+    pub lean: f32,
     /// The ground's normal under the board (up in the air).
     pub normal: Vec3,
     pub speed: f32,
@@ -79,6 +86,7 @@ pub struct Rider {
     pub state: State,
     trick: Option<TrickRun>,
     crouch: f32,
+    lean: f32,
     /// The board is turned end for end under the rider (after a shove-it).
     pub board_reversed: bool,
     gesture_events: Vec<GestureEvent>,
@@ -93,6 +101,7 @@ impl Rider {
             state: State::Rolling,
             trick: None,
             crouch: 0.0,
+            lean: 0.0,
             board_reversed: false,
             gesture_events: Vec::new(),
             ride_events: Vec::new(),
@@ -148,7 +157,15 @@ impl Rider {
         let was_airborne = self.ride.airborne;
         let air_time = self.ride.air_time;
         let fall_speed = -self.ride.velocity.z;
+        let heading_before = self.ride.heading;
         let out = self.ride.step(dt, c.ride, ground, &mut self.ride_events);
+        let lean_target = if self.ride.airborne || dt <= 0.0 {
+            0.0
+        } else {
+            let turn_rate = angle_diff(self.ride.heading, heading_before) / dt;
+            (self.ride.speed() * turn_rate / crate::ride::GRAVITY).atan().clamp(-MAX_LEAN, MAX_LEAN)
+        };
+        self.lean += (lean_target - self.lean) * (LEAN_RATE * dt).min(1.0);
         if let Some(t) = self.trick.as_mut() {
             t.advance(dt);
         }
@@ -228,6 +245,7 @@ impl Rider {
             facing: out.facing,
             board,
             crouch: self.crouch,
+            lean: self.lean,
             normal: self.ride.normal,
             speed: self.ride.speed(),
             events,
@@ -316,6 +334,21 @@ mod tests {
         r.ride.heading = std::f32::consts::FRAC_PI_2;
         let ev = fly(&mut r, &Controls::default());
         assert!(ev.contains(&Event::Bail(BailReason::Sideways)), "{ev:?}");
+    }
+
+    #[test]
+    fn carving_right_leans_right_and_straight_rolling_does_not() {
+        let mut r = Rider::new(0.0, Vec3::new(0.0, 500.0, 0.0), true);
+        let right = Controls { ride: RideControls { steer: 1.0, ..Default::default() }, ..Default::default() };
+        let mut f = r.step(DT, &right, Ground::default());
+        for _ in 0..60 {
+            f = r.step(DT, &right, Ground::default());
+        }
+        assert!(f.lean > 0.15 && f.lean <= MAX_LEAN, "{}", f.lean);
+        for _ in 0..120 {
+            f = r.step(DT, &Controls::default(), Ground::default());
+        }
+        assert!(f.lean.abs() < 0.01, "{}", f.lean);
     }
 
     #[test]
