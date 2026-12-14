@@ -256,7 +256,8 @@ fn frame(st: &mut Riding, dt: f32) {
     }
     // How last frame's move went: a wall or a drop shows as a gap between asked and done.
     if let Some(wanted) = st.wanted.take() {
-        for e in rider.after_move(wanted, st.velocity, dt) {
+        // after_move compares the frame's moves (displacements), not velocities.
+        for e in rider.after_move(wanted * dt, st.velocity * dt, dt) {
             if let RiderEvent::Bail(reason) = e {
                 info(&format!("bail: {reason:?}"));
                 one_shot("bail", st.feet, 1.0, 1.0);

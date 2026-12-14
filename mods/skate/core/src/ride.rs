@@ -132,7 +132,10 @@ impl Ride {
         let dt = if dt.is_finite() { dt.clamp(0.0, 0.1) } else { 0.0 };
         let steer = if c.steer.is_finite() { c.steer.clamp(-1.0, 1.0) } else { 0.0 };
         let normal = ground.normal.normalized_or(Vec3::UP);
-        let on_ground = ground.grounded && !self.popped && normal.z > 0.5;
+        // In the air, only a falling board lands: the engine's ground probe still finds the
+        // ground for a frame or two after a pop, while the board is a few units up.
+        let rising = self.airborne && self.velocity.z > 0.0;
+        let on_ground = ground.grounded && !self.popped && !rising && normal.z > 0.5;
 
         if on_ground {
             if self.airborne {
@@ -270,6 +273,26 @@ mod tests {
             t += DT;
         }
         ev
+    }
+
+    #[test]
+    fn a_popped_board_does_not_land_while_still_rising() {
+        let mut r = Ride::new(0.0, Vec3::new(0.0, 300.0, 0.0));
+        let mut ev = Vec::new();
+        let g = Ground { grounded: true, normal: Vec3::UP };
+        r.step(1.0 / 60.0, RideControls::default(), g, &mut ev);
+        r.pop(1.0, &mut ev);
+        // The probe still says grounded the next frames: the board keeps rising.
+        for _ in 0..5 {
+            r.step(1.0 / 60.0, RideControls::default(), g, &mut ev);
+        }
+        assert!(r.airborne && r.velocity.z > 0.0, "{:?}", r.velocity);
+        assert!(!ev.iter().any(|e| matches!(e, RideEvent::Landed)), "{ev:?}");
+        // Once falling, the ground takes it.
+        for _ in 0..60 {
+            r.step(1.0 / 60.0, RideControls::default(), g, &mut ev);
+        }
+        assert!(ev.iter().any(|e| matches!(e, RideEvent::Landed)) && !r.airborne);
     }
 
     #[test]
