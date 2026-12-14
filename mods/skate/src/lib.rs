@@ -46,6 +46,7 @@ const MAX_SPEED: f32 = 1500.0;
 
 struct Sounds {
     roll: Option<OwnedHandle>,
+    grind: Option<OwnedHandle>,
 }
 
 /// The console's demo run (`Skate_Demo`): a scripted ride that drives the same
@@ -214,7 +215,18 @@ fn mount(st: &mut Riding) {
     )
     .map_err(|e| warn("rolling sound", e))
     .ok();
-    st.sounds = Some(Sounds { roll });
+    let grind = audio_3d::attach_sound_to_ref(
+        &SoundSource::Asset("assets/sounds/grind.wav".into()),
+        player,
+        0.0,
+        1.0,
+        64.0,
+        2400.0,
+        true,
+    )
+    .map_err(|e| warn("grinding sound", e))
+    .ok();
+    st.sounds = Some(Sounds { roll, grind });
     st.body = Body::default();
     orbit_camera();
 }
@@ -280,7 +292,7 @@ fn dismount(st: &mut Riding) {
         let _ = vfx_render::update_mesh_instance(b, hidden(), false);
     }
     if let Some(s) = st.sounds.take() {
-        if let Some(h) = s.roll {
+        for h in [s.roll, s.grind].into_iter().flatten() {
             let _ = audio_3d::stop_sound(h);
         }
     }
@@ -408,6 +420,8 @@ fn frame(st: &mut Riding, dt: f32) {
     if !touching {
         st.moves = (Vec3::ZERO, Vec3::ZERO, 0.0);
     }
+    // On a line the rail's own corner touches the capsule: no wall check there.
+    let touching = touching && rider.state != State::Grind;
     if let (Some(asked), Some(made), true) = (asked, made, touching) {
         // Put somewhere (a teleport, a load): start the sums again.
         if made.length() > 300.0 {
@@ -458,11 +472,18 @@ fn frame(st: &mut Riding, dt: f32) {
     if input_camera::just_released("Skate_Pop") {
         controls.key_trick = Some(key_trick());
     }
-    let normal = ground_normal(st.feet, rider.ride.heading, rider.state == State::Air, st.ground_normal, dt);
+    let normal = ground_normal(st.feet, rider.ride.heading, rider.state != State::Rolling, st.ground_normal, dt);
     st.ground_normal = Some(normal);
     let ground = Ground { grounded: st.grounded, normal };
     let fall_speed = -rider.ride.velocity.z;
-    let out = rider.step(dt, &controls, ground);
+    // Rails and ledges: rays down into the static world.
+    let mut world = |from: Vec3, to: Vec3| -> Option<Vec3> {
+        match spatial_query::raycast(w(from), w(to)) {
+            Ok(Some(h)) => Some(v(h.point)),
+            _ => None,
+        }
+    };
+    let out = rider.step_in(dt, &controls, ground, &mut world, st.feet);
     let state = rider.state;
 
     // Movement: the rider's speed, kept on the ground while rolling.
@@ -487,12 +508,37 @@ fn frame(st: &mut Riding, dt: f32) {
 
     if st.trace {
         st.trace_t += dt;
+        // In the air: what a lock scan sees under the board (rails and edges).
+        let scan = if state == State::Air {
+            let fwd = rider.ride.velocity.horizontal().normalized_or(Vec3::from_heading(rider.ride.heading));
+            let across = Vec3::new(fwd.y, -fwd.x, 0.0);
+            match skate_core::grind::scan(&mut world, st.feet, across, st.feet.z - 40.0, st.feet.z + 6.0) {
+                Some(e) => format!("{:.0},{:.0},{:.1}{}", e.point.x, e.point.y, e.point.z, if e.narrow { "n" } else { "e" }),
+                None => {
+                    let hs: Vec<String> = (-4..=4)
+                        .map(|i| {
+                            let p = st.feet + across * (i as f32 * 6.0);
+                            match spatial_query::raycast(w(Vec3::new(p.x, p.y, st.feet.z + 36.0)), w(Vec3::new(p.x, p.y, st.feet.z - 240.0))) {
+                                Ok(Some(h)) => format!("{:.0}", h.point.z - st.feet.z),
+                                _ => "x".into(),
+                            }
+                        })
+                        .collect();
+                    format!("none[{}]", hs.join("|"))
+                }
+            }
+        } else {
+            "-".into()
+        };
         let ev: Vec<String> = out.events.iter().map(|e| format!("{e:?}")).collect();
         info(&format!(
-            "trace t={:.4} dt={:.4} move_y={:.2} z={:.2} vz_engine={:.1} vz_ride={:.1} speed={:.0} grounded={} state={:?} roll={:.3} yaw={:.3} pitch={:.3} lift={:.2} nz={:.3} ev=[{}]",
-            st.trace_t, dt, input_camera::axis(AxisKind::MoveY), st.feet.z, st.velocity.z, rider.ride.velocity.z,
+            "trace t={:.4} dt={:.4} move_y={:.2} x={:.1} y={:.1} z={:.2} vz_engine={:.1} vz_ride={:.1} speed={:.0} grounded={} state={:?} roll={:.3} yaw={:.3} pitch={:.3} lift={:.2} nz={:.3} grind={} scan={} ev=[{}]",
+            st.trace_t, dt, input_camera::axis(AxisKind::MoveY), st.feet.x, st.feet.y, st.feet.z, st.velocity.z, rider.ride.velocity.z,
             (rider.ride.velocity.x.hypot(rider.ride.velocity.y)), st.grounded, state,
-            out.board.roll, out.board.yaw, out.board.pitch, out.board.lift, normal.z, ev.join(",")
+            out.board.roll, out.board.yaw, out.board.pitch, out.board.lift, normal.z,
+            rider.grind.map_or("-".to_string(), |g| format!("{:?}/{:.0}/{:.2}", g.kind, g.speed, g.balance)),
+            scan,
+            ev.join(",")
         ));
     }
 
@@ -538,14 +584,30 @@ fn frame(st: &mut Riding, dt: f32) {
                 one_shot("bail", st.feet, 1.0, 1.0);
             }
             RiderEvent::Recovered => info("back on the board"),
+            RiderEvent::GrindStart { kind, trick } => {
+                info(&format!("grind: {kind:?} from {trick:?}"));
+                one_shot("land", deck, 0.6, 1.2);
+            }
+            RiderEvent::GrindEnd { kind, secs, how } => {
+                let how = how.map_or("popped off".to_string(), |h| format!("{h:?}"));
+                info(&format!("grind over: {kind:?} after {secs:.2} s ({how})"));
+            }
             RiderEvent::Crouch => {}
         }
     }
-    if let Some(Sounds { roll: Some(h) }) = &st.sounds {
-        let rolling = state == State::Rolling;
-        let volume = if rolling { (out.speed / 600.0).clamp(0.0, 1.0) * 0.8 } else { 0.0 };
-        let pitch = 0.8 + (out.speed / 1200.0).clamp(0.0, 0.6);
-        let _ = audio_3d::update_sound(*h, volume, pitch, None);
+    if let Some(sounds) = &st.sounds {
+        if let Some(h) = sounds.roll {
+            let rolling = state == State::Rolling;
+            let volume = if rolling { (out.speed / 600.0).clamp(0.0, 1.0) * 0.8 } else { 0.0 };
+            let pitch = 0.8 + (out.speed / 1200.0).clamp(0.0, 0.6);
+            let _ = audio_3d::update_sound(h, volume, pitch, None);
+        }
+        if let Some(h) = sounds.grind {
+            let grinding = state == State::Grind;
+            let volume = if grinding { 0.35 + (out.speed / 700.0).clamp(0.0, 0.5) } else { 0.0 };
+            let pitch = 0.85 + (out.speed / 1500.0).clamp(0.0, 0.4);
+            let _ = audio_3d::update_sound(h, volume, pitch, None);
+        }
     }
 }
 

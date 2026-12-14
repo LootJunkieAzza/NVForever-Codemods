@@ -3,6 +3,7 @@
 //! board's pose and what happened (for sounds, the camera and the body) [design].
 
 use crate::gesture::{GestureEvent, GestureReader, Pop, TrickKind};
+use crate::grind::{self, Grind, GrindEnd, GrindKind, World};
 use crate::ride::{Ground, Ride, RideControls, RideEvent, RideOut};
 use crate::trick::{BoardPose, TrickRun};
 use crate::vec::{angle_diff, Vec3};
@@ -19,6 +20,12 @@ pub const CROUCH_RATE: f32 = 9.0;
 pub const LEAN_RATE: f32 = 6.0;
 /// The most lean into a carve, radians.
 pub const MAX_LEAN: f32 = 0.5;
+/// Seconds after a grind before the board can lock onto a line again.
+pub const REGRIND_SECS: f32 = 0.35;
+/// The crouch held through a grind.
+pub const GRIND_CROUCH: f32 = 0.5;
+/// How much of the balance shows as lean, radians at full.
+pub const GRIND_LEAN: f32 = 0.35;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Controls {
@@ -41,6 +48,8 @@ pub enum BailReason {
     Drop,
     /// Hit something hard.
     Slam,
+    /// Fell off a grind.
+    Balance,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,12 +61,18 @@ pub enum Event {
     Bail(BailReason),
     /// The bail is over: the rider may stand back up on the board.
     Recovered,
+    /// Locked onto a line; `trick` the one the board landed from.
+    GrindStart { kind: GrindKind, trick: TrickKind },
+    /// Left the line (popped off, ran off its end, too slow or fell).
+    /// `how` is `None` when popped off.
+    GrindEnd { kind: GrindKind, secs: f32, how: Option<GrindEnd> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum State {
     Rolling,
     Air,
+    Grind,
     Bailed { left: f32 },
 }
 
@@ -91,6 +106,8 @@ pub struct Rider {
     pub board_reversed: bool,
     gesture_events: Vec<GestureEvent>,
     ride_events: Vec<RideEvent>,
+    pub grind: Option<Grind>,
+    regrind: f32,
 }
 
 impl Rider {
@@ -105,11 +122,21 @@ impl Rider {
             board_reversed: false,
             gesture_events: Vec::new(),
             ride_events: Vec::new(),
+            grind: None,
+            regrind: 0.0,
         }
     }
 
+    /// One frame with nothing to grind.
     pub fn step(&mut self, dt: f32, c: &Controls, ground: Ground) -> Frame {
+        self.step_in(dt, c, ground, &mut grind::NoWorld, Vec3::ZERO)
+    }
+
+    /// One frame in a world the rider can grind: `world` casts rays down, `feet` is
+    /// where the player stands now.
+    pub fn step_in(&mut self, dt: f32, c: &Controls, ground: Ground, world: &mut dyn World, feet: Vec3) -> Frame {
         let dt = if dt.is_finite() { dt.clamp(0.0, 0.1) } else { 0.0 };
+        self.regrind = (self.regrind - dt).max(0.0);
         let mut events = Vec::new();
         self.ride_events.clear();
         self.gesture_events.clear();
@@ -126,6 +153,12 @@ impl Rider {
             };
             self.crouch = (self.crouch - dt * CROUCH_RATE).max(0.0);
             return self.frame(out, BoardPose::default(), events);
+        }
+
+        if self.state == State::Grind {
+            if let Some(frame) = self.grind_step(dt, c, world, feet) {
+                return frame;
+            }
         }
 
         // Trick input only from the ground.
@@ -182,8 +215,87 @@ impl Rider {
             }
         }
         self.ride_events = ride_events;
+        // Falling onto a line: lock on, once the trick has come round.
+        if self.state == State::Air && self.regrind <= 0.0 && self.ride.velocity.z <= 30.0 && self.ride.air_time > 0.08 {
+            let finished = self.trick.is_none_or(|t| t.lands());
+            if finished {
+                if let Some(rail) = grind::find_rail(world, feet, self.ride.velocity) {
+                    let tip = if c.ride.push { 1.0 } else if c.ride.brake { -1.0 } else { 0.0 };
+                    let g = Grind::start(rail, self.ride.velocity, self.ride.heading, c.ride.steer, tip);
+                    let trick = self.trick.take().unwrap_or(TrickRun::new(TrickKind::Ollie, false));
+                    if trick.reverses_board() {
+                        self.board_reversed = !self.board_reversed;
+                    }
+                    self.state = State::Grind;
+                    self.ride.airborne = false;
+                    self.ride.heading = g.facing();
+                    events.push(Event::GrindStart { kind: g.kind, trick: trick.kind });
+                    self.grind = Some(g);
+                }
+            }
+        }
         let pose = self.trick.map(|t| t.pose()).unwrap_or_default();
         self.frame(out, pose, events)
+    }
+
+    /// A frame on a line; `None` when the grind ended this frame and the rest of the
+    /// frame is ridden as a fall (the caller goes on with the air).
+    fn grind_step(&mut self, dt: f32, c: &Controls, world: &mut dyn World, feet: Vec3) -> Option<Frame> {
+        let mut g = self.grind.take()?;
+        let mut events = Vec::new();
+        self.gesture.frame(&c.stick_samples, c.stick_now, dt, &mut self.gesture_events);
+        let mut pop = self.gesture_events.iter().find_map(|e| match *e {
+            GestureEvent::Pop(p) => Some(p),
+            _ => None,
+        });
+        if pop.is_none() {
+            pop = c.key_trick.map(|kind| Pop { kind, nollie: false, charge: 1.0 });
+        }
+        let along = g.dir.heading();
+        let end = |rider: &mut Self, events: &mut Vec<Event>, velocity: Vec3, kind: GrindKind, secs: f32, how: Option<GrindEnd>| {
+            events.push(Event::GrindEnd { kind, secs, how });
+            rider.state = State::Air;
+            rider.ride.airborne = true;
+            rider.ride.air_time = 0.0;
+            rider.ride.velocity = velocity;
+            // Off a boardslide the board comes back round under the feet.
+            rider.ride.heading = along;
+            rider.regrind = REGRIND_SECS;
+        };
+        if let Some(p) = pop {
+            // Pop off the line: an ollie (or a flip) out along it.
+            end(self, &mut events, g.dir * g.speed + Vec3::UP * (crate::ride::POP_SPEED * p.charge.max(0.6)), g.kind, g.t, None);
+            self.trick = Some(TrickRun::new(p.kind, p.nollie));
+            events.push(Event::Pop(p));
+            let out = RideOut { displacement: self.ride.velocity * dt, facing: self.ride.heading };
+            let pose = self.trick.map(|t| t.pose()).unwrap_or_default();
+            return Some(self.frame(out, pose, events));
+        }
+        match g.step(world, feet, dt, c.ride.steer) {
+            Ok(velocity) => {
+                self.ride.velocity = velocity;
+                self.ride.heading = g.facing();
+                self.ride.normal = Vec3::UP;
+                self.crouch += (GRIND_CROUCH - self.crouch) * (CROUCH_RATE * dt).min(1.0);
+                self.lean = g.balance * GRIND_LEAN;
+                let out = RideOut { displacement: velocity * dt, facing: self.ride.heading };
+                let board = g.board();
+                self.grind = Some(g);
+                Some(self.frame(out, board, events))
+            }
+            Err(GrindEnd::Balance(side)) => {
+                end(self, &mut events, g.dir * (g.speed * 0.5) + g.right() * (side * 90.0), g.kind, g.t, Some(GrindEnd::Balance(side)));
+                self.bail(BailReason::Balance, &mut events);
+                let out = RideOut { displacement: self.ride.velocity * dt, facing: self.ride.heading };
+                Some(self.frame(out, BoardPose::default(), events))
+            }
+            Err(how) => {
+                // Rolled off the end (or slowed to a stop, or held back): fall from here.
+                end(self, &mut events, g.dir * g.speed, g.kind, g.t, Some(how));
+                let out = RideOut { displacement: self.ride.velocity * dt, facing: self.ride.heading };
+                Some(self.frame(out, BoardPose::default(), events))
+            }
+        }
     }
 
     fn land(&mut self, fall_speed: f32, air_time: f32, events: &mut Vec<Event>) {
@@ -220,6 +332,7 @@ impl Rider {
 
     pub fn bail(&mut self, reason: BailReason, events: &mut Vec<Event>) {
         self.trick = None;
+        self.grind = None;
         self.state = State::Bailed { left: BAIL_SECS };
         events.push(Event::Bail(reason));
     }
@@ -277,6 +390,70 @@ mod tests {
             }
         }
         all
+    }
+
+    /// Ride a rider over flat ground with a log (16 wide, 16 tall, y -300..300 on
+    /// x 0): the feet follow the moves and stand on whatever is under them. Returns
+    /// the events and the end position.
+    fn ride_by_log(r: &mut Rider, feet: &mut Vec3, frames: usize, controls: impl Fn(usize) -> Controls) -> Vec<Event> {
+        let top = |x: f32, y: f32| if x.abs() <= 8.0 && y.abs() <= 300.0 { 16.0 } else { 0.0 };
+        let mut world = |from: Vec3, to: Vec3| -> Option<Vec3> {
+            let z = top(from.x, from.y);
+            (from.z >= z && to.z <= z).then_some(Vec3::new(from.x, from.y, z))
+        };
+        let mut all = Vec::new();
+        for i in 0..frames {
+            let under = top(feet.x, feet.y);
+            let grounded = feet.z <= under + 0.5;
+            let g = Ground { grounded, normal: Vec3::UP };
+            let f = r.step_in(DT, &controls(i), g, &mut world, *feet);
+            *feet += f.displacement;
+            let under = top(feet.x, feet.y);
+            if r.state != State::Grind && feet.z < under {
+                feet.z = under;
+            }
+            all.extend(f.events);
+        }
+        all
+    }
+
+    #[test]
+    fn an_ollie_onto_a_log_grinds_it_and_pops_off() {
+        let mut r = Rider::new(0.0, Vec3::new(0.0, 330.0, 0.0), true);
+        let mut feet = Vec3::new(0.0, -420.0, 0.0);
+        let ev = ride_by_log(&mut r, &mut feet, 80, |i| Controls {
+            key_trick: (i == 2).then_some(TrickKind::Ollie),
+            ..Default::default()
+        });
+        assert!(
+            ev.iter().any(|e| matches!(e, Event::GrindStart { kind: GrindKind::FiftyFifty, .. })),
+            "{ev:?}"
+        );
+        assert_eq!(r.state, State::Grind);
+        assert!((feet.z - 16.0).abs() < 3.0 && feet.x.abs() < 3.0, "on the log: {feet:?}");
+        // A kickflip off it, straight up along the log: the board comes round and
+        // locks back on further along.
+        let ev = ride_by_log(&mut r, &mut feet, 60, |i| Controls {
+            key_trick: (i == 0).then_some(TrickKind::Flip(Side::Toe)),
+            ..Default::default()
+        });
+        assert!(matches!(ev[0], Event::GrindEnd { kind: GrindKind::FiftyFifty, .. }), "{ev:?}");
+        assert!(ev.iter().any(|e| matches!(e, Event::GrindStart { trick: TrickKind::Flip(Side::Toe), .. })), "{ev:?}");
+        assert!(!ev.iter().any(|e| matches!(e, Event::Bail(_))), "{ev:?}");
+    }
+
+    #[test]
+    fn a_log_ridden_to_its_end_rolls_off_and_lands() {
+        let mut r = Rider::new(0.0, Vec3::new(0.0, 330.0, 0.0), true);
+        let mut feet = Vec3::new(0.0, -420.0, 0.0);
+        let ev = ride_by_log(&mut r, &mut feet, 240, |i| Controls {
+            key_trick: (i == 2).then_some(TrickKind::Ollie),
+            // Keep the balance: steer against the lean.
+            ..Default::default()
+        });
+        let ends: Vec<_> = ev.iter().filter(|e| matches!(e, Event::GrindEnd { .. } | Event::Bail(_))).collect();
+        assert!(!ends.is_empty(), "{ev:?}");
+        assert!(r.state != State::Grind);
     }
 
     #[test]

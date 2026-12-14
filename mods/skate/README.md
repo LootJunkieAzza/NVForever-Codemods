@@ -37,6 +37,18 @@ NVForever issue #7302.
 | Shove-it | right stick down, out to a side and back | Space + Z / C |
 | Varial | right stick down, out to a side, then up | |
 | Nollie | any of the above started with the stick up | |
+| Grind (50-50) | land a pop on a rail, a log or a ledge's edge, lined up with it | same |
+| Nosegrind / 5-0 | hold the left stick forward / back as you land on it | hold W / S |
+| Boardslide | come in across the line, or hold the left stick sideways as you land | hold A or D |
+| Keep the balance on a line | steer away from the lean | A / D |
+| Pop off a line | any trick input, flips too | Space (+ Q/E/Z/C) |
+
+Grinds find their line with rays straight down (`spatial-query.raycast`): a row of
+rays across the board's path finds a top with a sudden drop beside it (a ledge) or on
+both sides (a rail or log), and a second row ahead gives its direction, so curved and
+sloped lines are followed. A short gap (between two logs) is grinded across; the grind
+ends at the line's end, when too slow, when the player is held back, or when the
+balance goes (a fall).
 
 Trick input reads every stick reading between two frames (NVForever's `pad-input`), so
 flicks register the same at any frame rate.
