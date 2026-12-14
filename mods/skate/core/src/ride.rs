@@ -12,11 +12,12 @@ pub const UNITS_PER_M: f32 = 70.0;
 /// 600 units of fall reach ~907 units/s).
 pub const GRAVITY: f32 = 686.0;
 /// A push adds this speed, units/s.
-pub const PUSH_IMPULSE: f32 = 150.0;
-/// Pushing stops adding speed past this, units/s (~5.7 m/s).
-pub const PUSH_TOP_SPEED: f32 = 400.0;
+pub const PUSH_IMPULSE: f32 = 190.0;
+/// Pushing stops adding speed past this, units/s (~10.7 m/s: a skate game's pace, as
+/// radical! rides on our engine at about 800).
+pub const PUSH_TOP_SPEED: f32 = 750.0;
 /// Seconds between pushes.
-pub const PUSH_INTERVAL: f32 = 0.55;
+pub const PUSH_INTERVAL: f32 = 0.5;
 /// Rolling resistance, units/s² (a slow coast down to a stop).
 pub const ROLLING: f32 = 18.0;
 /// Air drag: deceleration = DRAG × speed² (units⁻¹), ~1 m/s² at 10 m/s.
@@ -31,8 +32,10 @@ pub const CARVE_HALF_SPEED: f32 = 700.0;
 pub const GRIP: f32 = 9.0;
 /// Most speed the board ever has, units/s (~22 m/s).
 pub const MAX_SPEED: f32 = 1500.0;
-/// The pop's upward speed for a full charge, units/s (an ollie of about 0.55 m).
-pub const POP_SPEED: f32 = 230.0;
+/// The pop's upward speed for a full charge, units/s: about 1 s in the air and 87
+/// units (1.2 m) high, a game's ollie rather than a real one (radical! on our engine
+/// stays up 0.6-1.05 s).
+pub const POP_SPEED: f32 = 345.0;
 /// Below this speed the board stops dead, units/s.
 pub const STOP_SPEED: f32 = 4.0;
 /// Losing more than this speed in one frame against something is a slam, units/s.
@@ -367,7 +370,7 @@ mod tests {
         assert!(!r.airborne);
         assert!(ev.contains(&RideEvent::Landed));
         let peak_m = peak / UNITS_PER_M;
-        assert!((0.4..0.75).contains(&peak_m), "ollie height {peak_m} m");
+        assert!((0.9..1.4).contains(&peak_m), "ollie height {peak_m} m");
         assert!(r.speed() > 250.0, "the ride carries on: {}", r.speed());
     }
 

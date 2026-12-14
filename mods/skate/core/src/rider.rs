@@ -431,14 +431,20 @@ mod tests {
         );
         assert_eq!(r.state, State::Grind);
         assert!((feet.z - 16.0).abs() < 3.0 && feet.x.abs() < 3.0, "on the log: {feet:?}");
-        // A kickflip off it, straight up along the log: the board comes round and
-        // locks back on further along.
-        let ev = ride_by_log(&mut r, &mut feet, 60, |i| Controls {
+        // A kickflip off it, straight up along the log: the board comes round and lands,
+        // back on the log further along or past its end.
+        let ev = ride_by_log(&mut r, &mut feet, 100, |i| Controls {
             key_trick: (i == 0).then_some(TrickKind::Flip(Side::Toe)),
             ..Default::default()
         });
         assert!(matches!(ev[0], Event::GrindEnd { kind: GrindKind::FiftyFifty, .. }), "{ev:?}");
-        assert!(ev.iter().any(|e| matches!(e, Event::GrindStart { trick: TrickKind::Flip(Side::Toe), .. })), "{ev:?}");
+        assert!(
+            ev.iter().any(|e| matches!(
+                e,
+                Event::GrindStart { trick: TrickKind::Flip(Side::Toe), .. } | Event::Landed { trick: TrickKind::Flip(Side::Toe), .. }
+            )),
+            "{ev:?}"
+        );
         assert!(!ev.iter().any(|e| matches!(e, Event::Bail(_))), "{ev:?}");
     }
 

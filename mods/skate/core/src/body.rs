@@ -17,8 +17,8 @@ pub const POP_KICK: f32 = -6.5;
 /// How long one push of the back foot takes, seconds (within the ride's push interval).
 pub const PUSH_SECS: f32 = 0.5;
 /// The riding crouch, standing still and at full speed.
-pub const RIDE_CROUCH_SLOW: f32 = 0.12;
-pub const RIDE_CROUCH_FAST: f32 = 0.4;
+pub const RIDE_CROUCH_SLOW: f32 = 0.3;
+pub const RIDE_CROUCH_FAST: f32 = 0.55;
 pub const FAST: f32 = 900.0;
 /// The arms' spring (stiffer than critical damping allows: they overshoot a little)
 /// and the kicks the pop and the landing give them.
@@ -27,8 +27,10 @@ pub const ARMS_DAMP: f32 = 11.0;
 pub const ARMS_POP_KICK: f32 = 5.0;
 pub const ARMS_LAND_KICK: f32 = 3.0;
 /// The upper body's bend: standing, and added by a full crouch.
-pub const TORSO_STAND: f32 = 0.12;
+pub const TORSO_STAND: f32 = 0.22;
 pub const TORSO_CROUCH: f32 = 0.5;
+/// The upper body leans into each kick of a push (radians at its middle).
+pub const PUSH_BEND: f32 = 0.35;
 /// The push stance: held this long after the last push, and whenever slower than
 /// `SQUARE_SLOW` (starting off); how fast the body turns to it and back, per second.
 pub const SQUARE_HOLD: f32 = 0.6;
@@ -36,6 +38,12 @@ pub const SQUARE_SLOW: f32 = 60.0;
 pub const SQUARE_IN: f32 = 6.0;
 pub const SQUARE_OUT: f32 = 3.5;
 pub const SQUARE_AIR: f32 = 14.0;
+/// The air tuck: the knees come up toward the chest, lifting the board with the feet
+/// by up to this much (units); fully in while rising, letting out as the fall speeds up
+/// (out at this fall speed, units/s) so the legs reach for the ground; how fast it moves.
+pub const TUCK_LIFT: f32 = 20.0;
+pub const TUCK_FALL: f32 = 320.0;
+pub const TUCK_RATE: f32 = 12.0;
 /// Getting on (the front foot steps up onto the deck) and off, seconds.
 pub const MOUNT_SECS: f32 = 0.45;
 pub const DISMOUNT_SECS: f32 = 0.4;
@@ -58,6 +66,7 @@ pub struct Body {
     /// 0 off the board (the calm stance) .. 1 on it.
     on: f32,
     fallen: f32,
+    tuck: f32,
     /// Seconds since the last push.
     since_push: f32,
     started: bool,
@@ -174,6 +183,12 @@ impl Body {
             self.arms = arms_target;
             self.arms_v = 0.0;
         }
+        // The tuck: knees up while rising, legs out to meet the ground as it nears.
+        let tuck_target = if airborne { (1.0 - fall_speed.max(0.0) / TUCK_FALL).clamp(0.0, 1.0) } else { 0.0 };
+        self.tuck = if airborne { self.tuck + (tuck_target - self.tuck) * (TUCK_RATE * dt).min(1.0) } else { 0.0 };
+        let mut board = f.board;
+        board.lift = (board.lift + TUCK_LIFT * self.tuck).min(30.0);
+
         // Head: watches the board in the air, the way ahead on the ground.
         let head_target = if airborne { 0.45 } else { 0.12 + 0.2 * self.crouch.max(0.0) };
         self.head_down += (head_target - self.head_down) * (6.0 * dt).min(1.0);
@@ -188,7 +203,7 @@ impl Body {
         PoseInput {
             crouch: self.crouch.clamp(0.0, 1.0),
             lean: f.lean,
-            board: f.board,
+            board,
             normal: if airborne { Vec3::UP } else { f.normal },
             airborne,
             regular: true,
@@ -196,10 +211,10 @@ impl Body {
             look: self.look,
             bob: bump + extend,
             deck_at: Vec3::ZERO,
-            torso: TORSO_STAND + TORSO_CROUCH * self.crouch.clamp(0.0, 1.2),
+            torso: TORSO_STAND + TORSO_CROUCH * self.crouch.clamp(0.0, 1.2) + PUSH_BEND * (std::f32::consts::PI * push).sin(),
             arms: self.arms,
             // The arms swing against the pushing leg, and into a carve.
-            arm_swing: if push > 0.0 { (std::f32::consts::TAU * push).sin() * 0.35 } else { 0.0 } + f.lean * 0.6,
+            arm_swing: if push > 0.0 { (std::f32::consts::TAU * push).sin() * 0.55 } else { 0.0 } + f.lean * 0.6,
             head_down: self.head_down,
             // The shoulders turn against the board's spin.
             twist: -f.board.yaw.sin() * 0.25,
@@ -366,6 +381,22 @@ mod tests {
             assert!(n < 40);
         }
         assert!(p.square > 0.5, "{}", p.square);
+    }
+
+    #[test]
+    fn in_the_air_the_knees_come_up_and_let_out_to_meet_the_ground() {
+        let mut b = Body::default();
+        let mut p = b.step(1.0 / 60.0, &frame(vec![], 300.0), true, false, -300.0);
+        for _ in 0..20 {
+            p = b.step(1.0 / 60.0, &frame(vec![], 300.0), true, false, -200.0);
+        }
+        assert!(p.board.lift > TUCK_LIFT * 0.9, "rising: {}", p.board.lift);
+        for _ in 0..20 {
+            p = b.step(1.0 / 60.0, &frame(vec![], 300.0), true, false, 330.0);
+        }
+        assert!(p.board.lift < 2.0, "about to land: {}", p.board.lift);
+        p = b.step(1.0 / 60.0, &frame(vec![], 300.0), false, false, 0.0);
+        assert_eq!(p.board.lift, 0.0);
     }
 
     #[test]

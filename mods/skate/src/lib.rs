@@ -684,10 +684,23 @@ fn frame(st: &mut Riding, dt: f32) {
         ));
     }
 
+    // The body's pose, handed to the visual tick (its own instance): on a bail it goes
+    // down, gets up and steps back on.
+    let moment = match state {
+        State::Bailed { left } => Moment::Bailed { left },
+        _ => Moment::Riding,
+    };
+    let mut p = st.body.step_with(dt, &out, state == State::Air, pressed("Skate_Pop"), fall_speed, moment);
+    // The board's ground point in the world; the visual tick makes it model space.
+    p.deck_at = st.feet;
+    st.pose = Some(p);
+
     // The board under the feet.
     let heading = rider.ride.heading;
-    let rot = board_rotation(heading, out.board, out.normal);
-    let deck = st.feet + Vec3::UP * (DECK_HEIGHT + out.board.lift);
+    // Drawn from the pose's board: the air tuck lifts it with the feet.
+    let shown_board = st.pose.map_or(out.board, |p| p.board);
+    let rot = board_rotation(heading, shown_board, out.normal);
+    let deck = st.feet + Vec3::UP * (DECK_HEIGHT + shown_board.lift);
     let bailed = matches!(state, State::Bailed { .. });
     for e in &out.events {
         if let RiderEvent::Bail(_) = e {
@@ -706,16 +719,6 @@ fn frame(st: &mut Riding, dt: f32) {
         }
     }
 
-    // The body's pose, handed to the visual tick (its own instance): on a bail it goes
-    // down, gets up and steps back on.
-    let moment = match state {
-        State::Bailed { left } => Moment::Bailed { left },
-        _ => Moment::Riding,
-    };
-    let mut p = st.body.step_with(dt, &out, state == State::Air, pressed("Skate_Pop"), fall_speed, moment);
-    // The board's ground point in the world; the visual tick makes it model space.
-    p.deck_at = st.feet;
-    st.pose = Some(p);
     publish_pose(st.pose);
     if st.film {
         film_camera(st, heading, dt);

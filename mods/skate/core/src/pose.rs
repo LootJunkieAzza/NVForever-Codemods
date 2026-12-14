@@ -25,8 +25,8 @@ pub const STANCE_TURN: f32 = 1.35;
 /// The push: how far beside the board (toe side) the pushing foot meets the ground,
 /// where along the board it lands and where it leaves, units.
 pub const PUSH_SIDE: f32 = 15.0;
-pub const PUSH_PLANT: f32 = 6.0;
-pub const PUSH_END: f32 = -30.0;
+pub const PUSH_PLANT: f32 = 12.0;
+pub const PUSH_END: f32 = -55.0;
 /// How much of the stance turn the hips give up at the push's middle (they square up
 /// to the way of travel), and how much they drop for it (0..1 of a crouch).
 pub const PUSH_SQUARE: f32 = 0.35;
@@ -38,24 +38,24 @@ pub const SQUARE_TURN: f32 = 0.85;
 pub const READY_ALONG: f32 = -4.0;
 /// Getting on: how high the front foot lifts as it steps onto the deck, units.
 pub const STEP_LIFT: f32 = 12.0;
-/// The fall: sitting on the ground leaning back on the hands; the hips' height over the
+/// The fall: down flat on the back, arms out on the ground; the hips' height over the
 /// ground and how far behind the feet' line, the lean back (radians), how far ahead the
-/// feet land and how far apart, the chest and head curling forward to sit up.
-pub const FALL_SIT: f32 = 13.0;
+/// feet land and how far apart, the chest and head curling up a little.
+pub const FALL_SIT: f32 = 9.0;
 pub const FALL_BACK: f32 = 8.0;
-pub const FALL_LEAN: f32 = 1.0;
+pub const FALL_LEAN: f32 = 1.4;
 pub const FALL_FEET: f32 = 36.0;
 pub const FALL_SPREAD: f32 = 11.0;
-pub const FALL_CURL: f32 = 0.45;
-pub const FALL_NOD: f32 = 0.3;
+pub const FALL_CURL: f32 = 0.2;
+pub const FALL_NOD: f32 = 0.25;
 /// How much of that turn the chest and head take back to look ahead.
 pub const SPINE_RETURN: f32 = 0.35;
 pub const HEAD_RETURN: f32 = 0.3;
 /// How far a full crouch drops the hips, units (~33 cm); some bend is always kept.
 pub const CROUCH_DROP: f32 = 23.0;
 pub const STAND_BEND: f32 = 3.5;
-/// The feet's tuck in the air above the deck, units.
-pub const AIR_TUCK: f32 = 9.0;
+/// The feet's small gap over the deck in the air (the tuck lifts the board with them), units.
+pub const AIR_TUCK: f32 = 2.0;
 /// The legs never fold past this share of their length (hip to ankle), on the ground
 /// or in the air: when the board comes up under a body that lags it, the hips rise
 /// with it instead of the knees jutting out.
@@ -63,6 +63,11 @@ pub const MIN_LEG_REACH: f32 = 0.5;
 /// Arms: how far below level they hang, radians, calm and at full balance.
 pub const ARM_DROP_CALM: f32 = 0.8;
 pub const ARM_DROP_BALANCE: f32 = 0.2;
+/// How far the arms reach in front of the body (toward the toes), as a share of their
+/// reach along the board, and the elbows' bend calm and at full balance (radians).
+pub const ARM_FORWARD: f32 = 0.25;
+pub const ARM_BEND_CALM: f32 = 0.6;
+pub const ARM_BEND_BALANCE: f32 = 0.45;
 /// How much of the arms' turn is taken toward the balance pose.
 pub const ARM_WEIGHT: f32 = 0.9;
 
@@ -464,7 +469,7 @@ pub fn solve(rig: &Rig, skel: &Skeleton, base: &[Xf], input: &PoseInput) -> Opti
         let Some(arm) = arm else { continue };
         let front = (side == 0) == input.regular;
         let out = if front { travel } else { -travel };
-        let want = swing.rotate((out * drop_angle.cos() - Vec3::UP * drop_angle.sin() + facing * 0.15).normalized_or(out));
+        let want = swing.rotate((out * drop_angle.cos() - Vec3::UP * drop_angle.sin() + facing * ARM_FORWARD).normalized_or(out));
         let u = arm.upper;
         let now = world[arm.forearm].pos - world[u].pos;
         let turn_arm = Quat::IDENTITY.nlerp(Quat::from_to(now, want), ARM_WEIGHT);
@@ -473,7 +478,7 @@ pub fn solve(rig: &Rig, skel: &Skeleton, base: &[Xf], input: &PoseInput) -> Opti
         // The elbow bends toward the front of the body.
         let f = arm.forearm;
         let elbow_axis = want.cross(facing).normalized_or(bend_axis);
-        let bend = (0.7 - 0.45 * balance.min(1.0)) * if front { -1.0 } else { 1.0 };
+        let bend = (ARM_BEND_CALM - (ARM_BEND_CALM - ARM_BEND_BALANCE) * balance.min(1.0)) * if front { -1.0 } else { 1.0 };
         let w = Xf { rot: (Quat::from_axis_angle(elbow_axis, bend) * world[f].rot).normalized(), pos: world[f].pos };
         set_world(skel, &mut local, &mut world, f, w);
     }
@@ -513,8 +518,8 @@ fn mix_pose(a: &[Xf], b: &[Xf], t: f32) -> Vec<Xf> {
         .collect()
 }
 
-/// Fallen off: sitting on the ground, leaning back on the hands, legs out ahead with the
-/// knees up, the chest and head curled forward. In model space (+y the way the body
+/// Fallen off: flat on the back, arms out on the ground, legs out ahead with the knees
+/// up, the head lifted a little. In model space (+y the way the body
 /// faces), built on `base` (the calm pose).
 pub fn fall_pose(rig: &Rig, skel: &Skeleton, base: &[Xf]) -> Vec<Xf> {
     let mut local = base.to_vec();
@@ -543,7 +548,7 @@ pub fn fall_pose(rig: &Rig, skel: &Skeleton, base: &[Xf]) -> Vec<Xf> {
     for arm in rig.arms.iter().flatten() {
         let u = arm.upper;
         let x = if world[u].pos.x < world[p].pos.x { -1.0 } else { 1.0 };
-        let want = Vec3::new(0.45 * x, -0.55, -0.7).normalized_or(-Vec3::UP);
+        let want = Vec3::new(0.85 * x, -0.25, -0.45).normalized_or(-Vec3::UP);
         let now = world[arm.forearm].pos - world[u].pos;
         let w = Xf { rot: (Quat::from_to(now, want) * world[u].rot).normalized(), pos: world[u].pos };
         set_world(skel, &mut local, &mut world, u, w);
