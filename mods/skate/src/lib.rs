@@ -48,6 +48,17 @@ const BOARD_SCALE: f32 = 1.0;
 const STICK_DOWN: f32 = -160.0;
 /// The engine's character speed limit; nothing faster is asked for.
 const MAX_SPEED: f32 = 1500.0;
+/// The body's turn from the board's path, riding regular (left foot forward): chest to
+/// the toe side, a little short of square (skate-core's `pose::STANCE_TURN`).
+const STANCE_TURN: f32 = skate_core::pose::STANCE_TURN;
+/// The chase camera: this far behind the board along its path and this high above the
+/// feet, aimed at a point this high and this far ahead.
+const CHASE_BACK: f32 = 230.0;
+const CHASE_UP: f32 = 105.0;
+const AIM_UP: f32 = 55.0;
+const AIM_AHEAD: f32 = 60.0;
+/// How fast the chase camera follows, per second.
+const CHASE_RATE: f32 = 7.0;
 
 struct Sounds {
     roll: Option<OwnedHandle>,
@@ -84,6 +95,8 @@ struct Riding {
     grounded: bool,
     velocity: Vec3,
     feet: Vec3,
+    /// Where the chase camera is, smoothed.
+    camera: Option<Vec3>,
 }
 
 thread_local! {
@@ -172,23 +185,7 @@ fn mount(st: &mut Riding) {
     .map_err(|e| warn("rolling sound", e))
     .ok();
     st.sounds = Some(Sounds { roll });
-    let camera = CameraLayerPatch {
-        local_offset: None,
-        world_target: None,
-        override_pos: None,
-        look_at: None,
-        lock_player_movement: None,
-        fov_offset: Some(4.0),
-        fov_multiplier: None,
-        roll_deg: None,
-        trauma_shake: None,
-        orbit_distance: Some(260.0),
-        pitch_min_deg: None,
-        pitch_max_deg: None,
-    };
-    if let Err(e) = input_camera::set_camera_layer(&LayerSpec::new(CAMERA_LAYER, 10, 1.0, BlendMode::Override), camera) {
-        warn("camera", e);
-    }
+    st.camera = None;
 }
 
 fn dismount(st: &mut Riding) {
@@ -215,6 +212,37 @@ fn hidden() -> Transform {
         translation: WVec3 { x: 0.0, y: 0.0, z: -100000.0 },
         rotation: WQuat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 },
         scale: BOARD_SCALE,
+    }
+}
+
+/// A chase camera behind the board along its path (the body faces sideways, so the
+/// game's own camera behind the body would look across the path), smoothed.
+fn chase_camera(camera: &mut Option<Vec3>, feet: Vec3, heading: f32, dt: f32) {
+    let along = Vec3::from_heading(heading);
+    let want = feet - along * CHASE_BACK + Vec3::UP * CHASE_UP;
+    let k = 1.0 - (-CHASE_RATE * dt).exp();
+    let at = match *camera {
+        Some(c) if c.is_finite() && (c - want).length() < 1500.0 => c + (want - c) * k,
+        _ => want,
+    };
+    *camera = Some(at);
+    let look = feet + Vec3::UP * AIM_UP + along * AIM_AHEAD;
+    let patch = CameraLayerPatch {
+        local_offset: None,
+        world_target: None,
+        override_pos: Some(w(at)),
+        look_at: Some(w(look)),
+        lock_player_movement: None,
+        fov_offset: Some(4.0),
+        fov_multiplier: None,
+        roll_deg: None,
+        trauma_shake: None,
+        orbit_distance: None,
+        pitch_min_deg: None,
+        pitch_max_deg: None,
+    };
+    if let Err(e) = input_camera::set_camera_layer(&LayerSpec::new(CAMERA_LAYER, 10, 1.0, BlendMode::Override), patch) {
+        warn("camera", e);
     }
 }
 
@@ -313,9 +341,12 @@ fn frame(st: &mut Riding, dt: f32) {
         warn("velocity", e);
     }
     st.wanted = Some(vel);
+    // The body stands side-on to the board, chest to the toe side; while bailed the
+    // look input has the body.
     if !matches!(state, State::Bailed { .. }) {
-        let _ = player_facing::hold_facing(out.facing);
+        let _ = player_facing::hold_facing(out.facing + STANCE_TURN);
     }
+    chase_camera(&mut st.camera, st.feet, out.facing, dt);
 
     // The board under the feet.
     let heading = rider.ride.heading;
