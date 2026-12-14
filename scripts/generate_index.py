@@ -299,10 +299,14 @@ def package(folder, info, component, output, fnvtool):
         if (folder / name).exists():
             expect(name not in files, f"Duplicate package path: {name}")
             files[name] = folder / name
-    ui = folder / "ui"
-    if ui.exists():
-        expect(ui.is_dir() and not ui.is_symlink(), "ui must be a regular directory")
-        for path in ui.rglob("*"):
+    # ui/ holds the mod's menus; assets/ its meshes, textures and sounds, which the
+    # engine reads only from there (a mod's asset paths must stay under assets/).
+    for sub in ("ui", "assets"):
+        tree = folder / sub
+        if not tree.exists():
+            continue
+        expect(tree.is_dir() and not tree.is_symlink(), f"{sub} must be a regular directory")
+        for path in sorted(tree.rglob("*")):
             expect(not path.is_symlink(), f"Symbolic link in package: {path}")
             if not path.is_dir():
                 name = path.relative_to(folder).as_posix()

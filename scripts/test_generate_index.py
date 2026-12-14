@@ -48,6 +48,8 @@ class GeneratorTests(unittest.TestCase):
         self.mod("alpha-mod", permissions='"config", "visual.bones"')
         (first_folder / "ui").mkdir()
         (first_folder / "ui/menu.xml").write_text("<menu/>", encoding="utf-8")
+        (first_folder / "assets/meshes").mkdir(parents=True)
+        (first_folder / "assets/meshes/board.glb").write_bytes(b"glTF-test")
         (first_folder / "release.toml").write_text('changelog = "First release"\n', encoding="utf-8")
         one = self.generate("one")
         two = self.generate("two")
@@ -73,6 +75,9 @@ class GeneratorTests(unittest.TestCase):
                 self.assertEqual(archive.read("wasm/mod.wasm"), WASM)
                 self.assertNotIn("release.toml", archive.namelist())
                 self.assertIn("codemod.toml", archive.namelist())
+                if entry["id"] == "zeta-mod":
+                    self.assertEqual(archive.read("assets/meshes/board.glb"), b"glTF-test")
+                    self.assertEqual(archive.read("ui/menu.xml"), b"<menu/>")
         self.assertNotIn("\r", checksums)
 
     def test_retains_older_tag_and_review_metadata_for_rollback(self):
