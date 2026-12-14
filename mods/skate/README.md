@@ -9,8 +9,17 @@ NVForever issue #7302.
 
 ## State
 
-- `core/`: the riding model, trick input and tricks as plain Rust, tested natively
-  (`cargo test` in `core/`). It doesn't depend on the engine API.
+- `core/`: the riding model, trick input, tricks and the rider's pose as plain Rust,
+  tested natively (`cargo test` in `core/`). It doesn't depend on the engine API.
+  The pose (`pose.rs`) works on the engine's own pose each frame:
+  - the hips turn sideways to the board, drop with the crouch and lean into carves;
+  - the chest and head turn back to look ahead;
+  - two-bone IK plants both feet on the deck with the soles flat;
+  - the arms go out for balance.
+  It also says where to draw the board.
+- `assets/`: our own board model and sounds, made from numbers by
+  `tools/make_assets.py` (run it to regenerate; `--check` tells you whether the
+  committed files are current). The output is byte-for-byte reproducible.
 - The mod itself (`codemod.toml`, `mod.wasm`) comes once NVForever's Code Mods API 0.4
   (the character motion tier) is merged. The mod takes the player's movement and pose
   there and feeds them from `core`.
