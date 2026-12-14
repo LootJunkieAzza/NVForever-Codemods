@@ -13,7 +13,7 @@ use std::cell::RefCell;
 use nvforever_codemod::events::{self, Filter, Kind};
 use nvforever_codemod::types::{Quat as WQuat, Transform, Vec3 as WVec3};
 use nvforever_codemod::v02::{
-    audio_3d, events_v02, input_camera, physics_movement, vfx_render, AxisKind, BlendMode,
+    audio_3d, events_v02, input_camera, physics_movement, spatial_query, vfx_render, AxisKind, BlendMode,
     CameraLayerPatch, EventKindV02, EventV02, LayerSpec, MeshInstanceSpec, OwnedHandle,
     SoundSource,
 };
@@ -71,6 +71,12 @@ struct Riding {
     fn_toggle: u32,
     fn_demo: u32,
     fn_film: u32,
+    fn_trace: u32,
+    /// The ground's normal under the board, smoothed (up until measured).
+    ground_normal: Option<Vec3>,
+    /// Skate_Trace: one log line a frame (time, height, speeds, state, board) for tests.
+    trace: bool,
+    trace_t: f32,
     /// The filmer's camera: beside the rider, as in a skate video (Skate_Film).
     film: bool,
     film_at: Option<Vec3>,
@@ -79,6 +85,16 @@ struct Riding {
     sounds: Option<Sounds>,
     /// What the last frame asked the engine for, compared with what it did.
     wanted: Option<Vec3>,
+    /// The asked and the made moves, summed over the last ~0.1 s, and the time they
+    /// cover: what the wall check compares (one frame's alone jitters).
+    moves: (Vec3, Vec3, f32),
+    /// Where the player was last frame (the made move is the position's change).
+    prev_feet: Option<Vec3>,
+    /// The move asked the frame before last: the engine makes a move a frame late.
+    asked_before: Option<Vec3>,
+    /// Seconds left of the last wall contact the engine reported (the wall check runs
+    /// only then: a start or a frame the engine skipped is no wall).
+    wall_seen: f32,
     /// The player's ground contact and velocity from the latest movement tick.
     grounded: bool,
     velocity: Vec3,
@@ -173,6 +189,9 @@ fn mount(st: &mut Riding) {
     st.rider = Some(Rider::new(heading, flat, true));
     st.feet = feet;
     st.wanted = None;
+    st.prev_feet = None;
+    st.asked_before = None;
+    st.moves = (Vec3::ZERO, Vec3::ZERO, 0.0);
     let spec = MeshInstanceSpec {
         asset: BOARD_MESH.into(),
         transform: Transform {
@@ -302,6 +321,54 @@ fn key_trick() -> TrickKind {
     }
 }
 
+/// How long the wall check's sums remember, seconds.
+const MOVE_WINDOW: f32 = 0.1;
+
+/// Half the board's length, units: where the nose and tail rays fall.
+const PROBE_ALONG: f32 = 30.0;
+/// Half the board's width plus a little, units: the rail rays.
+const PROBE_SIDE: f32 = 12.0;
+/// How fast the measured slope is taken up, 1/s (smooths over the terrain's facets).
+const NORMAL_RATE: f32 = 14.0;
+
+/// The ground's slope under the board: four rays down at the nose, the tail and the two
+/// rails give a plane; its normal, smoothed. In the air the board keeps the last one
+/// and eases toward up.
+fn ground_normal(feet: Vec3, heading: f32, airborne: bool, last: Option<Vec3>, dt: f32) -> Vec3 {
+    let last = last.unwrap_or(Vec3::UP);
+    let target = if airborne {
+        Vec3::UP
+    } else {
+        let along = Vec3::from_heading(heading);
+        let side = Vec3::from_heading(heading + std::f32::consts::FRAC_PI_2);
+        let hit = |offset: Vec3| -> Option<Vec3> {
+            let from = feet + offset + Vec3::UP * 40.0;
+            let to = feet + offset - Vec3::UP * 60.0;
+            match spatial_query::raycast(w(from), w(to)) {
+                Ok(Some(h)) if h.hit_ref != Some(refs::player()) => Some(v(h.point)),
+                _ => None,
+            }
+        };
+        match (hit(along * PROBE_ALONG), hit(along * -PROBE_ALONG), hit(side * PROBE_SIDE), hit(side * -PROBE_SIDE)) {
+            (Some(nose), Some(tail), Some(left), Some(right)) => {
+                let n = (nose - tail).cross(left - right).normalized_or(Vec3::UP);
+                let n = if n.z < 0.0 { n * -1.0 } else { n };
+                // Steeper than the controller walks is a wall or a curb's face, not a slope.
+                if n.z > 0.6 { n } else { last }
+            }
+            (Some(nose), Some(tail), _, _) => {
+                let a = nose - tail;
+                let n = a.cross(side).cross(a).normalized_or(Vec3::UP);
+                let n = if n.z < 0.0 { n * -1.0 } else { n };
+                if n.z > 0.6 { n } else { last }
+            }
+            _ => last,
+        }
+    };
+    let k = 1.0 - (-NORMAL_RATE * dt).exp();
+    (last + (target - last) * k).normalized_or(Vec3::UP)
+}
+
 fn frame(st: &mut Riding, dt: f32) {
     if !dt.is_finite() || dt <= 0.0 {
         return;
@@ -324,9 +391,34 @@ fn frame(st: &mut Riding, dt: f32) {
         let _ = input_camera::consume_control(control);
     }
     // How last frame's move went: a wall or a drop shows as a gap between asked and done.
-    if let Some(wanted) = st.wanted.take() {
-        // after_move compares the frame's moves (displacements), not velocities.
-        for e in rider.after_move(wanted * dt, st.velocity * dt, dt) {
+    let made = st.prev_feet.map(|p| st.feet - p);
+    st.prev_feet = Some(st.feet);
+    let asked_now = st.wanted.take();
+    // The engine makes an asked move a frame late: hold the made move to the shorter of
+    // the last two asked, so speeding up never reads as running into something.
+    // Until two frames have asked, nothing is judged (the first move is still on its way).
+    let asked = match (asked_now, st.asked_before) {
+        (Some(a), Some(b)) if b.horizontal().length() < a.horizontal().length() => Some(b),
+        (Some(a), Some(_)) => Some(a),
+        _ => None,
+    };
+    st.asked_before = asked_now;
+    let touching = st.wall_seen > 0.0;
+    st.wall_seen = (st.wall_seen - dt).max(0.0);
+    if !touching {
+        st.moves = (Vec3::ZERO, Vec3::ZERO, 0.0);
+    }
+    if let (Some(asked), Some(made), true) = (asked, made, touching) {
+        // Put somewhere (a teleport, a load): start the sums again.
+        if made.length() > 300.0 {
+            st.moves = (Vec3::ZERO, Vec3::ZERO, 0.0);
+        }
+        let keep = (-dt / MOVE_WINDOW).exp();
+        let (w0, a0, t0) = st.moves;
+        st.moves = (w0 * keep + asked, a0 * keep + made, t0 * keep + dt);
+        let (w_sum, a_sum, t_sum) = st.moves;
+        // after_move compares the moves (displacements) over the window.
+        for e in rider.after_move(w_sum, a_sum, t_sum) {
             if let RiderEvent::Bail(reason) = e {
                 info(&format!("bail: {reason:?}"));
                 one_shot("bail", st.feet, 1.0, 1.0);
@@ -366,7 +458,9 @@ fn frame(st: &mut Riding, dt: f32) {
     if input_camera::just_released("Skate_Pop") {
         controls.key_trick = Some(key_trick());
     }
-    let ground = Ground { grounded: st.grounded, normal: Vec3::UP };
+    let normal = ground_normal(st.feet, rider.ride.heading, rider.state == State::Air, st.ground_normal, dt);
+    st.ground_normal = Some(normal);
+    let ground = Ground { grounded: st.grounded, normal };
     let fall_speed = -rider.ride.velocity.z;
     let out = rider.step(dt, &controls, ground);
     let state = rider.state;
@@ -382,12 +476,24 @@ fn frame(st: &mut Riding, dt: f32) {
     if let Err(e) = physics_movement::set_velocity(player, w(vel)) {
         warn("velocity", e);
     }
-    st.wanted = Some(vel);
+    // The move asked of this frame (it is made before the next frame reads the position).
+    st.wanted = Some(vel * dt);
     // The body faces along the board (the pose turns the hips side-on); while bailed
     // the look input has it.
     let bailed = matches!(state, State::Bailed { .. });
     if !bailed {
         let _ = player_facing::hold_facing(out.facing);
+    }
+
+    if st.trace {
+        st.trace_t += dt;
+        let ev: Vec<String> = out.events.iter().map(|e| format!("{e:?}")).collect();
+        info(&format!(
+            "trace t={:.4} dt={:.4} move_y={:.2} z={:.2} vz_engine={:.1} vz_ride={:.1} speed={:.0} grounded={} state={:?} roll={:.3} yaw={:.3} pitch={:.3} lift={:.2} nz={:.3} ev=[{}]",
+            st.trace_t, dt, input_camera::axis(AxisKind::MoveY), st.feet.z, st.velocity.z, rider.ride.velocity.z,
+            (rider.ride.velocity.x.hypot(rider.ride.velocity.y)), st.grounded, state,
+            out.board.roll, out.board.yaw, out.board.pitch, out.board.lift, normal.z, ev.join(",")
+        ));
     }
 
     // The board under the feet.
@@ -594,11 +700,13 @@ impl CodeModV03 for Skate {
         let toggle = script::register("Skate_Toggle", &[], ParamType::Int).map_err(|e| e.message)?;
         let demo = script::register("Skate_Demo", &[], ParamType::Int).map_err(|e| e.message)?;
         let film = script::register("Skate_Film", &[], ParamType::Int).map_err(|e| e.message)?;
+        let trace = script::register("Skate_Trace", &[], ParamType::Int).map_err(|e| e.message)?;
         STATE.with(|s| {
             let mut st = s.borrow_mut();
             st.fn_toggle = toggle;
             st.fn_demo = demo;
             st.fn_film = film;
+            st.fn_trace = trace;
         });
         action("Skate_Toggle", "J");
         action("Skate_TogglePad", "PadBack");
@@ -621,6 +729,11 @@ impl CodeModV03 for Skate {
                     mount(&mut st);
                 }
                 Ok(Value::Int(i32::from(st.rider.is_some())))
+            } else if id == st.fn_trace {
+                st.trace = !st.trace;
+                st.trace_t = 0.0;
+                info(if st.trace { "trace on" } else { "trace off" });
+                Ok(Value::Int(i32::from(st.trace)))
             } else if id == st.fn_film {
                 st.film = !st.film;
                 st.film_at = None;
@@ -671,6 +784,10 @@ impl CodeModV03 for Skate {
                 let mut st = s.borrow_mut();
                 st.grounded = info.grounded;
                 st.velocity = v(info.velocity);
+                // Held for a few ticks: the frame reads it after the engine's steps.
+                if info.wall_normal.is_some() {
+                    st.wall_seen = 0.15;
+                }
             });
         }
     }

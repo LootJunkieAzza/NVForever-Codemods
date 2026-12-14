@@ -37,6 +37,8 @@ pub const POP_SPEED: f32 = 230.0;
 pub const STOP_SPEED: f32 = 4.0;
 /// Losing more than this speed in one frame against something is a slam, units/s.
 pub const SLAM_SPEED_LOSS: f32 = 260.0;
+/// Less than this share of the asked move made along it is a wall or a curb taking speed.
+pub const BLOCKED_SHARE: f32 = 0.8;
 
 /// What the rider asks for this frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -236,10 +238,12 @@ impl Ride {
             return;
         }
         let actual_along = actual.horizontal().dot(wanted_h * (1.0 / w));
-        let lost = (w - actual_along.max(0.0)) / dt;
-        if lost <= 1.0 {
+        // Most of the move made is no wall: the engine's fixed steps and the frames do
+        // not line up one to one, so a frame's move is never exactly the one asked.
+        if actual_along >= BLOCKED_SHARE * w {
             return;
         }
+        let lost = (w - actual_along.max(0.0)) / dt;
         // Keep the velocity the capsule really managed horizontally.
         let kept = actual.horizontal() * (1.0 / dt);
         if lost > SLAM_SPEED_LOSS && actual_along < w * 0.5 {

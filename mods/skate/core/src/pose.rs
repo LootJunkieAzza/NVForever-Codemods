@@ -346,7 +346,9 @@ pub fn solve(rig: &Rig, skel: &Skeleton, base: &[Xf], input: &PoseInput) -> Opti
     let p = rig.hips;
     let crouch = (crouch + PUSH_CROUCH * push_w).min(1.0);
     let drop = STAND_BEND + crouch * CROUCH_DROP + finite_or(input.bob, 0.0).clamp(-6.0, 12.0);
-    let mut hips_at = world[p].pos - Vec3::UP * drop;
+    // Over the board: the drawn body may lag the board (the engine smooths it), and the
+    // hips stay over its middle, across and along it, as the feet do.
+    let mut hips_at = world[p].pos - Vec3::UP * drop + Vec3::new(deck_at.x, deck_at.y, 0.0);
     // Keep the legs from folding too far: the hip joints stay this high over the ankles.
     let tuck = if input.airborne { AIR_TUCK } else { 0.0 };
     if let Some(leg) = rig.legs.first() {
@@ -721,6 +723,17 @@ pub(crate) mod tests {
         }
         let [l, _] = feet(&skel, &out);
         assert!((l.z - (40.0 + DECK_TOP + AIR_TUCK + 8.0)).abs() < 0.5, "feet still on the board: {l:?}");
+    }
+
+    #[test]
+    fn the_hips_stay_over_the_board_when_the_body_lags_it() {
+        let skel = skeleton();
+        let rig = Rig::find(&skel).unwrap();
+        let input = PoseInput { deck_at: Vec3::new(6.0, -9.0, 0.0), ..Default::default() };
+        let out = solve(&rig, &skel, &skel.rest, &input).unwrap();
+        let w = skel.world(&out.local);
+        let hips = w[rig.hips].pos;
+        assert!((hips.x - 6.0).abs() < 0.5 && (hips.y + 9.0).abs() < 0.5, "{hips:?}");
     }
 
     #[test]
