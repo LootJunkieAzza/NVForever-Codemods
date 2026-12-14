@@ -2,12 +2,11 @@
 //! Skate: the code mod. A thin adapter between the engine and `skate-core`, which holds
 //! all the riding, trick and bail logic. Each frame it reads the controls and the
 //! player's ground contact, steps the rider, and hands the result back to the engine:
-//! the player's velocity and facing, the board model's place, both feet planted on the
-//! deck by IK, and the sounds.
-//!
-//! This is the prototype on API 0.3. The full body pose (hips, crouch, lean,
-//! arms) comes with API 0.4's pose control (NVForever #7968). Here the engine's own
-//! standing pose rides the board, with the feet planted by IK.
+//! the player's velocity and facing, the board model's place and the sounds. Each
+//! drawn frame (the visual tick) it poses the rider's whole body through
+//! `visual-bones`: skate-core's body animator and solver (side-on hips, a springy
+//! crouch, carve lean, the push stroke, head and arms, both feet on the deck) on top of
+//! the player's own calm standing pose, taken while the player last stood still.
 
 use std::cell::RefCell;
 
@@ -18,14 +17,14 @@ use nvforever_codemod::v02::{
     CameraLayerPatch, EventKindV02, EventV02, LayerSpec, MeshInstanceSpec, OwnedHandle,
     SoundSource,
 };
-use nvforever_codemod::v03::{
-    anim_ik, pad_input, player_facing, CodeModV03, IkLimb, IkSolver, IkSubject, IkTargetSpec,
-    PadAxisKind, PadStick,
-};
+use nvforever_codemod::v03::{pad_input, player_facing, visual_share, CodeModV03, PadAxisKind, PadStick};
+use nvforever_codemod::visual_bones;
 use nvforever_codemod::script::{self, CallCtx, ParamType};
-use nvforever_codemod::types::Value;
+use nvforever_codemod::types::{ErrorCode, Value};
 use nvforever_codemod::{export_codemod_v03, log, refs, Event};
+use skate_core::body::Body;
 use skate_core::gesture::{Side, TrickKind};
+use skate_core::pose::{self, PoseInput, Rig, Xf};
 use skate_core::quat::Quat;
 use skate_core::ride::{Ground, RideControls};
 use skate_core::rider::{Controls, Event as RiderEvent, Rider, State};
@@ -33,14 +32,10 @@ use skate_core::vec::Vec3;
 
 const BOARD_MESH: &str = "assets/meshes/board.glb";
 const CAMERA_LAYER: &str = "skate.camera";
-const IK_LEFT: &str = "skate.foot.left";
-const IK_RIGHT: &str = "skate.foot.right";
+/// The player's reference (the form id the visual stage takes).
+const PLAYER_REF: u32 = 0x14;
 /// The board model's wheels reach this far below its deck top (tools/make_assets.py).
 const DECK_HEIGHT: f32 = 6.2;
-/// Each foot's distance from the deck's middle, along the board.
-const FOOT_SPREAD: f32 = 14.0;
-/// The ankle bone's height over the sole.
-const ANKLE: f32 = 8.0;
 /// The board model was built in game units: drawn at its own size.
 const BOARD_SCALE: f32 = 1.0;
 /// While rolling, a small downward speed keeps the player on the ground over crests;
@@ -48,17 +43,6 @@ const BOARD_SCALE: f32 = 1.0;
 const STICK_DOWN: f32 = -160.0;
 /// The engine's character speed limit; nothing faster is asked for.
 const MAX_SPEED: f32 = 1500.0;
-/// The body's turn from the board's path, riding regular (left foot forward): chest to
-/// the toe side, a little short of square (skate-core's `pose::STANCE_TURN`).
-const STANCE_TURN: f32 = skate_core::pose::STANCE_TURN;
-/// The chase camera: this far behind the board along its path and this high above the
-/// feet, aimed at a point this high and this far ahead.
-const CHASE_BACK: f32 = 230.0;
-const CHASE_UP: f32 = 105.0;
-const AIM_UP: f32 = 55.0;
-const AIM_AHEAD: f32 = 60.0;
-/// How fast the chase camera follows, per second.
-const CHASE_RATE: f32 = 7.0;
 
 struct Sounds {
     roll: Option<OwnedHandle>,
@@ -86,6 +70,10 @@ struct Riding {
     demo: Option<Demo>,
     fn_toggle: u32,
     fn_demo: u32,
+    fn_film: u32,
+    /// The filmer's camera: beside the rider, as in a skate video (Skate_Film).
+    film: bool,
+    film_at: Option<Vec3>,
     rider: Option<Rider>,
     board: Option<OwnedHandle>,
     sounds: Option<Sounds>,
@@ -95,8 +83,31 @@ struct Riding {
     grounded: bool,
     velocity: Vec3,
     feet: Vec3,
-    /// Where the chase camera is, smoothed.
-    camera: Option<Vec3>,
+    /// The body over time, and this frame's pose for the visual tick (none: the
+    /// game's own animation has the body).
+    body: Body,
+    pose: Option<PoseInput>,
+    vis: Vis,
+}
+
+/// What the visual tick keeps: the skeleton's layout and calm pose, and which bones it
+/// set this frame.
+#[derive(Default)]
+struct Vis {
+    skel: Option<pose::Skeleton>,
+    rig: Option<Rig>,
+    /// The calm pose was taken standing still (else it is the first pose seen).
+    calm: bool,
+    posed: Vec<u32>,
+    logged: bool,
+    /// Each bone's own scale, kept from the calm pose.
+    scales: Vec<f32>,
+    /// The pelvis's index when the layout was read (a new skeleton moves it).
+    pelvis: Option<u32>,
+    since_capture: f32,
+    capture: Option<Capture>,
+    /// The bones the pose sets (see [`posed_bone`]).
+    posed_bones: Vec<usize>,
 }
 
 thread_local! {
@@ -185,7 +196,61 @@ fn mount(st: &mut Riding) {
     .map_err(|e| warn("rolling sound", e))
     .ok();
     st.sounds = Some(Sounds { roll });
-    st.camera = None;
+    st.body = Body::default();
+    orbit_camera();
+}
+
+/// The game's camera behind the rider, a little further back.
+fn orbit_camera() {
+    let camera = CameraLayerPatch {
+        local_offset: None,
+        world_target: None,
+        override_pos: None,
+        look_at: None,
+        lock_player_movement: None,
+        fov_offset: Some(4.0),
+        fov_multiplier: None,
+        roll_deg: None,
+        trauma_shake: None,
+        orbit_distance: Some(260.0),
+        pitch_min_deg: None,
+        pitch_max_deg: None,
+    };
+    if let Err(e) = input_camera::set_camera_layer(&LayerSpec::new(CAMERA_LAYER, 10, 1.0, BlendMode::Override), camera) {
+        warn("camera", e);
+    }
+}
+
+/// The filmer: beside the rider on the toe side and a little ahead, low, following
+/// smoothly, aimed at the rider's middle.
+fn film_camera(st: &mut Riding, heading: f32, dt: f32) {
+    let along = Vec3::from_heading(heading);
+    let toe = Vec3::from_heading(heading + std::f32::consts::FRAC_PI_2);
+    let want = st.feet + toe * 230.0 + along * 70.0 + Vec3::UP * 60.0;
+    let k = 1.0 - (-6.0 * dt).exp();
+    let at = match st.film_at {
+        Some(c) if c.is_finite() && (c - want).length() < 1500.0 => c + (want - c) * k,
+        _ => want,
+    };
+    st.film_at = Some(at);
+    let look = st.feet + Vec3::UP * 50.0;
+    let patch = CameraLayerPatch {
+        local_offset: None,
+        world_target: None,
+        override_pos: Some(w(at)),
+        look_at: Some(w(look)),
+        lock_player_movement: None,
+        fov_offset: None,
+        fov_multiplier: None,
+        roll_deg: None,
+        trauma_shake: None,
+        orbit_distance: None,
+        pitch_min_deg: None,
+        pitch_max_deg: None,
+    };
+    if let Err(e) = input_camera::set_camera_layer(&LayerSpec::new(CAMERA_LAYER, 10, 1.0, BlendMode::Override), patch) {
+        warn("camera", e);
+    }
 }
 
 fn dismount(st: &mut Riding) {
@@ -200,8 +265,8 @@ fn dismount(st: &mut Riding) {
             let _ = audio_3d::stop_sound(h);
         }
     }
-    let _ = anim_ik::clear_ik_target(IK_LEFT);
-    let _ = anim_ik::clear_ik_target(IK_RIGHT);
+    st.pose = None;
+    publish_pose(None);
     let _ = input_camera::clear_camera_layer(CAMERA_LAYER);
     let _ = player_facing::release_facing();
     info("off the board");
@@ -212,37 +277,6 @@ fn hidden() -> Transform {
         translation: WVec3 { x: 0.0, y: 0.0, z: -100000.0 },
         rotation: WQuat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 },
         scale: BOARD_SCALE,
-    }
-}
-
-/// A chase camera behind the board along its path (the body faces sideways, so the
-/// game's own camera behind the body would look across the path), smoothed.
-fn chase_camera(camera: &mut Option<Vec3>, feet: Vec3, heading: f32, dt: f32) {
-    let along = Vec3::from_heading(heading);
-    let want = feet - along * CHASE_BACK + Vec3::UP * CHASE_UP;
-    let k = 1.0 - (-CHASE_RATE * dt).exp();
-    let at = match *camera {
-        Some(c) if c.is_finite() && (c - want).length() < 1500.0 => c + (want - c) * k,
-        _ => want,
-    };
-    *camera = Some(at);
-    let look = feet + Vec3::UP * AIM_UP + along * AIM_AHEAD;
-    let patch = CameraLayerPatch {
-        local_offset: None,
-        world_target: None,
-        override_pos: Some(w(at)),
-        look_at: Some(w(look)),
-        lock_player_movement: None,
-        fov_offset: Some(4.0),
-        fov_multiplier: None,
-        roll_deg: None,
-        trauma_shake: None,
-        orbit_distance: None,
-        pitch_min_deg: None,
-        pitch_max_deg: None,
-    };
-    if let Err(e) = input_camera::set_camera_layer(&LayerSpec::new(CAMERA_LAYER, 10, 1.0, BlendMode::Override), patch) {
-        warn("camera", e);
     }
 }
 
@@ -273,10 +307,17 @@ fn frame(st: &mut Riding, dt: f32) {
         return;
     }
     let dt = dt.min(0.1);
+    if st.rider.is_none() {
+        return;
+    }
+    let player = refs::player();
+    // The player's live position: the movement tick's feet are not sent in the air.
+    if let Ok(p) = refs::position(player) {
+        st.feet = v(p);
+    }
     let Some(rider) = st.rider.as_mut() else {
         return;
     };
-    let player = refs::player();
     // The game's own walking, jumping and sneaking stay off while riding: the same keys
     // and stick steer, push and pop the board.
     for control in ["Forward", "Back", "Left", "Right", "Jump", "Sneak"] {
@@ -326,6 +367,7 @@ fn frame(st: &mut Riding, dt: f32) {
         controls.key_trick = Some(key_trick());
     }
     let ground = Ground { grounded: st.grounded, normal: Vec3::UP };
+    let fall_speed = -rider.ride.velocity.z;
     let out = rider.step(dt, &controls, ground);
     let state = rider.state;
 
@@ -341,12 +383,12 @@ fn frame(st: &mut Riding, dt: f32) {
         warn("velocity", e);
     }
     st.wanted = Some(vel);
-    // The body stands side-on to the board, chest to the toe side; while bailed the
-    // look input has the body.
-    if !matches!(state, State::Bailed { .. }) {
-        let _ = player_facing::hold_facing(out.facing + STANCE_TURN);
+    // The body faces along the board (the pose turns the hips side-on); while bailed
+    // the look input has it.
+    let bailed = matches!(state, State::Bailed { .. });
+    if !bailed {
+        let _ = player_facing::hold_facing(out.facing);
     }
-    chase_camera(&mut st.camera, st.feet, out.facing, dt);
 
     // The board under the feet.
     let heading = rider.ride.heading;
@@ -358,31 +400,19 @@ fn frame(st: &mut Riding, dt: f32) {
         let _ = vfx_render::update_mesh_instance(*b, tf, shown);
     }
 
-    // Feet on the deck: front foot (left, riding regular) toward the nose.
-    if matches!(state, State::Bailed { .. }) {
-        let _ = anim_ik::clear_ik_target(IK_LEFT);
-        let _ = anim_ik::clear_ik_target(IK_RIGHT);
+    // The body's pose, handed to the visual tick (its own instance).
+    st.pose = if bailed {
+        None
     } else {
-        let along = Vec3::from_heading(heading);
-        let deck_up = rot.rotate(Vec3::UP);
-        let flat_yaw = Quat::from_axis_angle(Vec3::UP, -heading);
-        let facing = flat_yaw.rotate(Vec3::new(1.0, 0.0, 0.0));
-        for (layer, limb, sign) in [(IK_LEFT, IkLimb::LeftLeg, 1.0), (IK_RIGHT, IkLimb::RightLeg, -1.0)] {
-            let target = deck + along * (FOOT_SPREAD * sign) + deck_up * ANKLE;
-            let spec = IkTargetSpec {
-                subject: IkSubject::Actor(player),
-                solver: IkSolver::TwoBone,
-                limb,
-                chain_bones: Vec::new(),
-                target_pos: w(target),
-                pole_vec: Some(w(target + facing * 40.0 + Vec3::UP * 30.0)),
-                weight: 1.0,
-                iterations: 1,
-            };
-            if let Err(e) = anim_ik::set_ik_target(layer, &spec) {
-                warn("foot IK", e);
-            }
-        }
+        // The board's ground point in the world; the visual tick makes it model space.
+        let mut p = st.body.step(dt, &out, state == State::Air, pressed("Skate_Pop"), fall_speed);
+        p.deck_at = st.feet;
+        Some(p)
+    };
+    publish_pose(st.pose);
+    if st.film {
+        let heading = rider.ride.heading;
+        film_camera(st, heading, dt);
     }
 
     // Sounds.
@@ -413,19 +443,162 @@ fn frame(st: &mut Riding, dt: f32) {
     }
 }
 
+/// Hand the pose to the visual tick; none: the game's animation has the body.
+fn publish_pose(pose: Option<PoseInput>) {
+    let bytes = pose.map(|p| p.to_bytes()).unwrap_or_default();
+    if let Err(e) = visual_share::publish(&bytes) {
+        warn("pose to the visual tick", e);
+    }
+}
+
+fn xf(t: Transform) -> Xf {
+    Xf { rot: Quat { x: t.rotation.x, y: t.rotation.y, z: t.rotation.z, w: t.rotation.w }, pos: v(t.translation) }
+}
+
+/// The skeleton as the solver takes it: in the actor's model space, so each root's
+/// local transform (the actor's place in the world) is the identity.
+fn model_skeleton(names: Vec<String>, parents: Vec<i32>, live: &[Transform]) -> pose::Skeleton {
+    let rest = live
+        .iter()
+        .zip(&parents)
+        .map(|(t, &p)| if p < 0 { Xf::default() } else { xf(*t) })
+        .collect();
+    pose::Skeleton { names, parents, rest }
+}
+
+/// Bones read per visual tick while taking the calm pose: the tick has about a
+/// millisecond of wall time, and one overrun ends the visual tier for the session.
+const CAPTURE_STEP: usize = 12;
+
+/// A calm pose being read a few bones per tick.
+struct Capture {
+    names: Vec<String>,
+    parents: Vec<i32>,
+    live: Vec<Transform>,
+    still: bool,
+}
+
+/// The bones the rider pose sets: the body's, not the fingers or extra nodes (which
+/// keep the game's animation and cost nothing).
+fn posed_bone(name: &str) -> bool {
+    name.starts_with("Bip01") && !name.contains("Finger") && !name.contains("Xtra")
+}
+
+/// Read some more of the calm pose; true once it is complete and installed.
+fn capture_step(sk: &visual_bones::Skeleton, vis: &mut Vis, still: bool) -> bool {
+    let cap = vis.capture.get_or_insert_with(|| {
+        let names = sk.bone_names();
+        Capture { parents: Vec::with_capacity(names.len()), live: Vec::with_capacity(names.len()), names, still }
+    });
+    cap.still &= still;
+    let start = cap.live.len();
+    let end = (start + CAPTURE_STEP).min(cap.names.len());
+    for i in start..end {
+        cap.live.push(sk.local_transform(i as u32));
+        cap.parents.push(sk.parent(i as u32).map_or(-1, |p| p as i32));
+    }
+    if cap.live.len() < cap.names.len() {
+        return false;
+    }
+    let cap = vis.capture.take().expect("capture in progress");
+    vis.scales = cap.live.iter().map(|t| t.scale).collect();
+    vis.posed_bones = cap.names.iter().enumerate().filter(|(_, n)| posed_bone(n)).map(|(i, _)| i).collect();
+    let skel = model_skeleton(cap.names, cap.parents, &cap.live);
+    vis.rig = Rig::find(&skel);
+    vis.pelvis = sk.bone("Bip01 Pelvis");
+    vis.skel = Some(skel);
+    vis.calm = cap.still;
+    vis.since_capture = 0.0;
+    true
+}
+
+/// The visual tick: pose the rider's body, or hand it back to the game's animation.
+/// Each tick does a small, steady amount of work (see [`CAPTURE_STEP`]).
+fn visual(st: &mut Riding, dt: f32) {
+    let Ok(sk) = visual_bones::skeleton_of(PLAYER_REF) else {
+        return;
+    };
+    let vis = &mut st.vis;
+    let new_skeleton = vis.skel.is_some() && sk.bone("Bip01 Pelvis") != vis.pelvis;
+    if new_skeleton {
+        vis.skel = None;
+        vis.rig = None;
+        vis.capture = None;
+        vis.posed.clear();
+    }
+    // The visual instance shares no memory with gameplay: the pose comes by
+    // visual-share.
+    let pose = visual_share::latest().ok().flatten().and_then(|b| PoseInput::from_bytes(&b));
+    let Some(mut input) = pose else {
+        for b in vis.posed.drain(..) {
+            sk.clear_override(b);
+        }
+        // Keep the calm pose fresh while the player stands still off the board.
+        vis.since_capture += if dt.is_finite() { dt.max(0.0) } else { 0.0 };
+        let still = v(visual_bones::velocity(PLAYER_REF)).horizontal().length() < 5.0;
+        if vis.capture.is_some() || vis.skel.is_none() || (still && vis.since_capture > 2.0) {
+            capture_step(&sk, vis, still);
+        }
+        return;
+    };
+    if vis.skel.is_none() {
+        // Riding before any pose was read: read this one over the next ticks.
+        capture_step(&sk, vis, false);
+        return;
+    }
+    let (Some(skel), Some(rig)) = (vis.skel.as_ref(), vis.rig.as_ref()) else {
+        return;
+    };
+    // The model frame: the skeleton root's world transform (the actor's feet and
+    // heading).
+    let Some(root) = skel.parents.iter().position(|&p| p < 0) else {
+        return;
+    };
+    let anchor = xf(sk.world_transform(root as u32));
+    input.normal = anchor.rot.conjugate().rotate(input.normal);
+    input.deck_at = anchor.inverse().then(Xf { rot: Quat::IDENTITY, pos: input.deck_at }).pos;
+    let Some(out) = pose::solve(rig, skel, &skel.rest, &input) else {
+        return;
+    };
+    if !vis.logged {
+        vis.logged = true;
+        info(&format!(
+            "posing the rider: {} body bones of {} from the calm pose ({})",
+            vis.posed_bones.len(),
+            skel.names.len(),
+            if vis.calm { "read standing still" } else { "read while moving" },
+        ));
+    }
+    vis.posed.clear();
+    for &i in &vis.posed_bones {
+        let l = out.local[i];
+        let scale = vis.scales.get(i).copied().unwrap_or(1.0);
+        sk.set_local_override(i as u32, Transform { translation: w(l.pos), rotation: wq(l.rot), scale });
+        vis.posed.push(i as u32);
+    }
+}
+
 struct Skate;
 
 impl CodeModV03 for Skate {
     fn init() -> Result<(), String> {
         let tick = Filter { kind: Kind::Tick, subject: None, form: None };
-        events::subscribe(tick).map_err(|e| e.message)?;
+        match events::subscribe(tick) {
+            Ok(()) => {}
+            // `init` runs again on the visual instance, where gameplay calls are refused:
+            // it needs nothing set up.
+            Err(e) if e.code == ErrorCode::WrongStage => return Ok(()),
+            Err(e) => return Err(e.message),
+        }
         events_v02::subscribe(EventKindV02::MovementTick).map_err(|e| e.message)?;
         let toggle = script::register("Skate_Toggle", &[], ParamType::Int).map_err(|e| e.message)?;
         let demo = script::register("Skate_Demo", &[], ParamType::Int).map_err(|e| e.message)?;
+        let film = script::register("Skate_Film", &[], ParamType::Int).map_err(|e| e.message)?;
         STATE.with(|s| {
             let mut st = s.borrow_mut();
             st.fn_toggle = toggle;
             st.fn_demo = demo;
+            st.fn_film = film;
         });
         action("Skate_Toggle", "J");
         action("Skate_TogglePad", "PadBack");
@@ -448,6 +621,14 @@ impl CodeModV03 for Skate {
                     mount(&mut st);
                 }
                 Ok(Value::Int(i32::from(st.rider.is_some())))
+            } else if id == st.fn_film {
+                st.film = !st.film;
+                st.film_at = None;
+                if !st.film && st.rider.is_some() {
+                    orbit_camera();
+                }
+                info(if st.film { "filmer camera on" } else { "filmer camera off" });
+                Ok(Value::Int(i32::from(st.film)))
             } else if id == st.fn_demo {
                 if st.rider.is_none() {
                     mount(&mut st);
@@ -459,6 +640,10 @@ impl CodeModV03 for Skate {
                 Err(format!("unknown function {id}"))
             }
         })
+    }
+
+    fn on_visual_tick(dt: f32) {
+        STATE.with(|s| visual(&mut s.borrow_mut(), dt));
     }
 
     fn on_event(event: Event) {
@@ -486,7 +671,6 @@ impl CodeModV03 for Skate {
                 let mut st = s.borrow_mut();
                 st.grounded = info.grounded;
                 st.velocity = v(info.velocity);
-                st.feet = v(info.feet);
             });
         }
     }

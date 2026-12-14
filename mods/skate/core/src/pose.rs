@@ -22,6 +22,15 @@ pub const DECK_TOP: f32 = 6.2;
 pub const FOOT_FROM_MIDDLE: f32 = 14.0;
 /// The hips' turn toward the board's side, radians (a little short of square).
 pub const STANCE_TURN: f32 = 1.35;
+/// The push: how far beside the board (toe side) the pushing foot meets the ground,
+/// where along the board it lands and where it leaves, units.
+pub const PUSH_SIDE: f32 = 15.0;
+pub const PUSH_PLANT: f32 = 6.0;
+pub const PUSH_END: f32 = -30.0;
+/// How much of the stance turn the hips give up at the push's middle (they square up
+/// to the way of travel), and how much they drop for it (0..1 of a crouch).
+pub const PUSH_SQUARE: f32 = 0.35;
+pub const PUSH_CROUCH: f32 = 0.4;
 /// How much of that turn the chest and head take back to look ahead.
 pub const SPINE_RETURN: f32 = 0.35;
 pub const HEAD_RETURN: f32 = 0.3;
@@ -31,10 +40,10 @@ pub const STAND_BEND: f32 = 3.5;
 /// The feet's tuck in the air above the deck, units.
 pub const AIR_TUCK: f32 = 4.0;
 /// Arms: how far below level they hang, radians, calm and at full balance.
-pub const ARM_DROP_CALM: f32 = 1.0;
-pub const ARM_DROP_BALANCE: f32 = 0.35;
+pub const ARM_DROP_CALM: f32 = 0.8;
+pub const ARM_DROP_BALANCE: f32 = 0.2;
 /// How much of the arms' turn is taken toward the balance pose.
-pub const ARM_WEIGHT: f32 = 0.65;
+pub const ARM_WEIGHT: f32 = 0.9;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Xf {
@@ -86,6 +95,20 @@ impl Skeleton {
         out
     }
 
+    /// The lowest bone that is `a` or `b` or an ancestor of both.
+    fn common_ancestor(&self, a: usize, b: usize) -> Option<usize> {
+        let chain = |mut i: usize| {
+            let mut out = vec![i];
+            while let Some(p) = self.parent(i).filter(|&p| p < i) {
+                out.push(p);
+                i = p;
+            }
+            out
+        };
+        let up = chain(b);
+        chain(a).into_iter().find(|i| up.contains(i))
+    }
+
     /// The local pose that puts bone `i` at model-space `w`.
     fn local_of(&self, world: &[Xf], i: usize, w: Xf) -> Xf {
         match self.parent(i).filter(|&p| p < i) {
@@ -115,7 +138,11 @@ struct Arm {
 /// The bones the solver works with, found once per skeleton.
 #[derive(Clone, Debug)]
 pub struct Rig {
-    pelvis: usize,
+    /// The lowest bone carrying both the spine and the thighs: turning it turns the
+    /// whole body (on the game's skeletons the spine need not hang under the pelvis).
+    hips: usize,
+    /// The spine's base: the upper body bends forward here.
+    spine: Option<usize>,
     chest: Option<usize>,
     head: Option<usize>,
     /// Left, right.
@@ -144,11 +171,24 @@ impl Rig {
                 forearm: skel.find(&format!("Bip01 {side} Forearm"))?,
             })
         };
+        let pelvis = skel.find("Bip01 Pelvis")?;
+        let legs = [leg("L")?, leg("R")?];
+        let spine = skel.find("Bip01 Spine").or_else(|| skel.find("Bip01 Spine1"));
+        let spine_base = spine;
+        let mut hips = pelvis;
+        for b in [Some(legs[0].thigh), Some(legs[1].thigh), spine].into_iter().flatten() {
+            hips = skel.common_ancestor(hips, b).unwrap_or(hips);
+        }
+        // Never the skeleton's root (the actor's place in the world).
+        if skel.parent(hips).is_none() {
+            hips = pelvis;
+        }
         Some(Rig {
-            pelvis: skel.find("Bip01 Pelvis")?,
+            hips,
+            spine: spine_base,
             chest: skel.find("Bip01 Spine2").or_else(|| skel.find("Bip01 Spine1")),
             head: skel.find("Bip01 Head"),
-            legs: [leg("L")?, leg("R")?],
+            legs,
             arms: [arm("L"), arm("R")],
         })
     }
@@ -168,11 +208,93 @@ pub struct PoseInput {
     pub airborne: bool,
     /// Left foot forward.
     pub regular: bool,
+    /// The push's phase: 0 none, else 0..1 through one push of the back foot.
+    pub push: f32,
+    /// The head's extra turn toward where the rider is going, radians.
+    pub look: f32,
+    /// Extra drop of the hips, units (negative: taller), for bumps and the pop.
+    pub bob: f32,
+    /// Where the board's ground point is, in model space: the drawn body may lag
+    /// the board (the engine smooths it), and the feet go where the board is.
+    pub deck_at: Vec3,
+    /// The upper body's forward bend at the waist, radians (toward the toes).
+    pub torso: f32,
+    /// The arms' rise: 0 hanging calm .. 1 out level for balance (a little past on a pop).
+    pub arms: f32,
+    /// The arms' swing about the body, radians (with the push and the carve).
+    pub arm_swing: f32,
+    /// The head's nod down toward the board, radians.
+    pub head_down: f32,
+    /// The shoulders' twist against the board's own turn, radians.
+    pub twist: f32,
 }
 
 impl Default for PoseInput {
     fn default() -> Self {
-        Self { crouch: 0.0, lean: 0.0, board: BoardPose::default(), normal: Vec3::UP, airborne: false, regular: true }
+        Self {
+            crouch: 0.0,
+            lean: 0.0,
+            board: BoardPose::default(),
+            normal: Vec3::UP,
+            airborne: false,
+            regular: true,
+            push: 0.0,
+            look: 0.0,
+            bob: 0.0,
+            deck_at: Vec3::ZERO,
+            torso: 0.0,
+            arms: 0.3,
+            arm_swing: 0.0,
+            head_down: 0.0,
+            twist: 0.0,
+        }
+    }
+}
+
+impl PoseInput {
+    const FIELDS: usize = 22;
+
+    /// The input as bytes, to hand from the gameplay tier to the visual tier (the
+    /// engine runs them as separate instances; little-endian f32s).
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let b = self.board;
+        let n = self.normal;
+        let flag = |v: bool| if v { 1.0 } else { 0.0 };
+        [
+            self.crouch, self.lean, b.roll, b.yaw, b.pitch, b.lift, n.x, n.y, n.z,
+            flag(self.airborne), flag(self.regular), self.push, self.look, self.bob,
+            self.deck_at.x, self.deck_at.y, self.deck_at.z,
+            self.torso, self.arms, self.arm_swing, self.head_down, self.twist,
+        ]
+        .iter()
+        .flat_map(|f| f.to_le_bytes())
+        .collect()
+    }
+
+    /// Bytes from [`PoseInput::to_bytes`]; none for any other length (an empty
+    /// buffer: no pose).
+    pub fn from_bytes(bytes: &[u8]) -> Option<PoseInput> {
+        if bytes.len() != Self::FIELDS * 4 {
+            return None;
+        }
+        let f: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
+        Some(PoseInput {
+            crouch: f[0],
+            lean: f[1],
+            board: BoardPose { roll: f[2], yaw: f[3], pitch: f[4], lift: f[5] },
+            normal: Vec3::new(f[6], f[7], f[8]),
+            airborne: f[9] > 0.5,
+            regular: f[10] > 0.5,
+            push: f[11],
+            look: f[12],
+            bob: f[13],
+            deck_at: Vec3::new(f[14], f[15], f[16]),
+            torso: f[17],
+            arms: f[18],
+            arm_swing: f[19],
+            head_down: f[20],
+            twist: f[21],
+        })
     }
 }
 
@@ -202,39 +324,66 @@ pub fn solve(rig: &Rig, skel: &Skeleton, base: &[Xf], input: &PoseInput) -> Opti
     let pitch = Quat::from_axis_angle(Vec3::new(1.0, 0.0, 0.0), finite_or(input.board.pitch, 0.0));
     let deck_frame = (tilt * pitch).normalized();
     let lift = finite_or(input.board.lift, 0.0).clamp(0.0, 30.0);
-    let deck_mid = Vec3::UP * DECK_TOP + Vec3::UP * lift;
+    let deck_at = if input.deck_at.is_finite() && input.deck_at.length() < 80.0 { input.deck_at } else { Vec3::ZERO };
+    let deck_mid = deck_at + Vec3::UP * DECK_TOP + Vec3::UP * lift;
     let trick = Quat::from_axis_angle(Vec3::UP, finite_or(input.board.yaw, 0.0))
         * Quat::from_axis_angle(travel, finite_or(input.board.roll, 0.0));
     let board = Xf { rot: (deck_frame * trick).normalized(), pos: deck_mid };
 
-    // Hips: turned to the board's side, dropped, leaned.
-    let stance = if input.regular { -STANCE_TURN } else { STANCE_TURN };
+    // The push, on the ground only: 0 none, its strength peaks mid-push.
+    let push = if input.airborne { 0.0 } else { finite_or(input.push, 0.0).clamp(0.0, 1.0) };
+    let push_w = if push > 0.0 { (std::f32::consts::PI * push).sin() } else { 0.0 };
+
+    // Hips: turned to the board's side (squaring up mid-push), dropped, leaned.
+    let side_turn = if input.regular { -STANCE_TURN } else { STANCE_TURN };
+    let stance = side_turn * (1.0 - PUSH_SQUARE * push_w);
     let turn = Quat::from_axis_angle(Vec3::UP, stance);
     let lean_q = Quat::from_axis_angle(travel, lean);
-    let p = rig.pelvis;
-    let drop = STAND_BEND + crouch * CROUCH_DROP;
+    let p = rig.hips;
+    let crouch = (crouch + PUSH_CROUCH * push_w).min(1.0);
+    let drop = STAND_BEND + crouch * CROUCH_DROP + finite_or(input.bob, 0.0).clamp(-6.0, 12.0);
     let hips = Xf { rot: (lean_q * turn * world[p].rot).normalized(), pos: world[p].pos - Vec3::UP * drop };
     set_world(skel, &mut local, &mut world, p, hips);
 
-    // Chest and head take some of the turn back.
+    // The upper body bends forward at the waist, toward the toes.
+    let fwd = turn.rotate(travel);
+    let bend_axis = Vec3::UP.cross(fwd).normalized_or(Vec3::new(1.0, 0.0, 0.0));
+    if let Some(sp) = rig.spine {
+        let bend = finite_or(input.torso, 0.0).clamp(-0.2, 0.9);
+        let w = Xf { rot: (Quat::from_axis_angle(bend_axis, bend) * world[sp].rot).normalized(), pos: world[sp].pos };
+        set_world(skel, &mut local, &mut world, sp, w);
+    }
+
+    // Chest and head take some of the turn back; the shoulders twist against the board.
     if let Some(c) = rig.chest {
-        let back = Quat::from_axis_angle(Vec3::UP, -stance * SPINE_RETURN);
+        let twist = finite_or(input.twist, 0.0).clamp(-0.6, 0.6);
+        let back = Quat::from_axis_angle(Vec3::UP, -stance * SPINE_RETURN + twist);
         let w = Xf { rot: (back * world[c].rot).normalized(), pos: world[c].pos };
         set_world(skel, &mut local, &mut world, c, w);
     }
     if let Some(h) = rig.head {
-        let back = Quat::from_axis_angle(Vec3::UP, -stance * HEAD_RETURN);
-        let w = Xf { rot: (back * world[h].rot).normalized(), pos: world[h].pos };
+        let look = finite_or(input.look, 0.0).clamp(-0.6, 0.6);
+        let back = Quat::from_axis_angle(Vec3::UP, -stance * HEAD_RETURN - look);
+        // Nod toward the board, about the head's own side axis.
+        let head_fwd = (back * Quat::from_axis_angle(Vec3::UP, stance)).rotate(travel);
+        let nod_axis = Vec3::UP.cross(head_fwd).normalized_or(bend_axis);
+        let nod = Quat::from_axis_angle(nod_axis, finite_or(input.head_down, 0.0).clamp(-0.3, 0.8));
+        let w = Xf { rot: (nod * back * world[h].rot).normalized(), pos: world[h].pos };
         set_world(skel, &mut local, &mut world, h, w);
     }
 
-    // Feet on the deck: the front foot toward the nose.
+    // Feet on the deck: the front foot toward the nose; mid-push the back foot steps
+    // off to the toe side, drives back along the ground and steps on again.
     let facing = turn.rotate(travel);
+    let toe = Quat::from_axis_angle(Vec3::UP, side_turn).rotate(travel);
     let tuck = if input.airborne { AIR_TUCK } else { 0.0 };
     for (side, leg) in rig.legs.iter().enumerate() {
         let front = (side == 0) == input.regular;
         let along = if front { FOOT_FROM_MIDDLE } else { -FOOT_FROM_MIDDLE };
-        let sole = deck_mid + deck_frame.rotate(travel * along) + Vec3::UP * tuck;
+        let mut sole = deck_mid + deck_frame.rotate(travel * along) + Vec3::UP * tuck;
+        if !front && push > 0.0 {
+            sole = deck_at + push_sole(push, sole - deck_at, toe, normal);
+        }
         let target = sole + deck_frame.rotate(Vec3::UP) * leg.ankle;
         let pole = facing + travel * (along * 0.02);
         two_bone_ik(skel, &mut local, &mut world, leg, target, pole);
@@ -246,25 +395,58 @@ pub fn solve(rig: &Rig, skel: &Skeleton, base: &[Xf], input: &PoseInput) -> Opti
         set_world(skel, &mut local, &mut world, f, w);
     }
 
-    // Arms out along the board for balance, more in the air and in a lean.
-    let balance = (if input.airborne { 0.7 } else { 0.25 } + lean.abs() * 1.5).min(1.0);
+    // Arms out along the board for balance, raised and swung by the body's motion
+    // (the input's rise and swing), elbows bent when calm and straighter when raised.
+    let balance = finite_or(input.arms, 0.3).clamp(0.0, 1.4);
     let drop_angle = ARM_DROP_CALM + (ARM_DROP_BALANCE - ARM_DROP_CALM) * balance;
+    let swing = Quat::from_axis_angle(Vec3::UP, finite_or(input.arm_swing, 0.0).clamp(-0.8, 0.8));
     for (side, arm) in rig.arms.iter().enumerate() {
         let Some(arm) = arm else { continue };
         let front = (side == 0) == input.regular;
         let out = if front { travel } else { -travel };
-        let want = (out * drop_angle.cos() - Vec3::UP * drop_angle.sin() + facing * 0.15).normalized_or(out);
+        let want = swing.rotate((out * drop_angle.cos() - Vec3::UP * drop_angle.sin() + facing * 0.15).normalized_or(out));
         let u = arm.upper;
         let now = world[arm.forearm].pos - world[u].pos;
         let turn_arm = Quat::IDENTITY.nlerp(Quat::from_to(now, want), ARM_WEIGHT);
         let w = Xf { rot: (turn_arm * world[u].rot).normalized(), pos: world[u].pos };
         set_world(skel, &mut local, &mut world, u, w);
+        // The elbow bends toward the front of the body.
+        let f = arm.forearm;
+        let elbow_axis = want.cross(facing).normalized_or(bend_axis);
+        let bend = (0.7 - 0.45 * balance.min(1.0)) * if front { -1.0 } else { 1.0 };
+        let w = Xf { rot: (Quat::from_axis_angle(elbow_axis, bend) * world[f].rot).normalized(), pos: world[f].pos };
+        set_world(skel, &mut local, &mut world, f, w);
     }
 
     if local.iter().any(|x| !x.rot.is_finite() || !x.pos.is_finite()) {
         return None;
     }
     Some(PoseOut { local, board })
+}
+
+/// Where the pushing foot's sole is at phase `p` (0..1) of a push: from the deck down
+/// to the ground beside the board, back along the ground, up onto the deck again.
+fn push_sole(p: f32, deck: Vec3, toe: Vec3, normal: Vec3) -> Vec3 {
+    let travel = Vec3::new(0.0, 1.0, 0.0);
+    let on_ground = |v: Vec3| {
+        // The ground plane through the model's origin (the feet).
+        let z = -(normal.x * v.x + normal.y * v.y) / normal.z.max(0.3);
+        Vec3::new(v.x, v.y, z)
+    };
+    let plant = on_ground(toe * PUSH_SIDE + travel * PUSH_PLANT);
+    let end = on_ground(toe * (PUSH_SIDE - 2.0) + travel * PUSH_END);
+    let ease = |t: f32| t * t * (3.0 - 2.0 * t);
+    let arc = |t: f32, h: f32| Vec3::UP * ((std::f32::consts::PI * t).sin() * h);
+    let mix = |a: Vec3, b: Vec3, t: f32| a + (b - a) * t;
+    if p < 0.25 {
+        let t = p / 0.25;
+        mix(deck, plant, ease(t)) + arc(t, 6.0)
+    } else if p < 0.65 {
+        mix(plant, end, (p - 0.25) / 0.4)
+    } else {
+        let t = (p - 0.65) / 0.35;
+        mix(end, deck, ease(t)) + arc(t, 9.0)
+    }
 }
 
 fn finite_or(v: f32, or: f32) -> f32 {
@@ -276,14 +458,20 @@ fn finite_or(v: f32, or: f32) -> f32 {
 }
 
 /// Put bone `i` at model-space `w` and refresh every model-space transform after it.
-fn set_world(skel: &Skeleton, local: &mut [Xf], world: &mut Vec<Xf>, i: usize, w: Xf) {
+fn set_world(skel: &Skeleton, local: &mut [Xf], world: &mut [Xf], i: usize, w: Xf) {
     local[i] = skel.local_of(world, i, w);
-    *world = skel.world(local);
+    // Bones come after their parents: only `i` and later ones can move.
+    for j in i..local.len() {
+        world[j] = match skel.parent(j).filter(|&p| p < j) {
+            Some(p) => world[p].then(local[j]),
+            None => local[j],
+        };
+    }
 }
 
 /// Bend the leg so the foot bone reaches `target` (or as near as the leg allows),
 /// the knee toward `pole`.
-fn two_bone_ik(skel: &Skeleton, local: &mut [Xf], world: &mut Vec<Xf>, leg: &Leg, target: Vec3, pole: Vec3) {
+fn two_bone_ik(skel: &Skeleton, local: &mut [Xf], world: &mut [Xf], leg: &Leg, target: Vec3, pole: Vec3) {
     let a = world[leg.thigh].pos;
     let b = world[leg.calf].pos;
     let c = world[leg.foot].pos;
@@ -370,7 +558,7 @@ pub(crate) mod tests {
         assert!(hip_l.y > hip_r.y + 10.0, "{hip_l:?} {hip_r:?}");
         let knee = w[skel.find("Bip01 L Calf").unwrap()].pos;
         assert!(knee.x > hip_l.x + 5.0, "the knee bends toward the facing: {knee:?}");
-        let pelvis = w[rig.pelvis].pos;
+        let pelvis = w[rig.hips].pos;
         assert!((pelvis.z - (96.0 - STAND_BEND - CROUCH_DROP)).abs() < 1e-3);
     }
 
@@ -396,6 +584,7 @@ pub(crate) mod tests {
         let calm = solve(&rig, &skel, &skel.rest, &PoseInput::default()).unwrap();
         let input = PoseInput {
             airborne: true,
+            arms: 0.95,
             board: BoardPose { roll: std::f32::consts::PI, yaw: 0.0, pitch: 0.0, lift: 6.0 },
             ..Default::default()
         };
@@ -405,6 +594,101 @@ pub(crate) mod tests {
         assert!((l.z - (DECK_TOP + 6.0 + AIR_TUCK + 8.0)).abs() < 0.5, "feet tucked over the deck: {l:?}");
         let hand_z = |o: &PoseOut| skel.world(&o.local)[skel.find("Bip01 L Forearm").unwrap()].pos.z;
         assert!(hand_z(&air) > hand_z(&calm) + 2.0, "{} vs {}", hand_z(&air), hand_z(&calm));
+    }
+
+    #[test]
+    fn mid_push_the_back_foot_is_on_the_ground_beside_the_board_and_the_front_stays() {
+        let skel = skeleton();
+        let rig = Rig::find(&skel).unwrap();
+        let out = solve(&rig, &skel, &skel.rest, &PoseInput { push: 0.45, ..Default::default() }).unwrap();
+        let [l, r] = feet(&skel, &out);
+        // Regular: the right (back) foot pushes, on the toe side (+x), its sole on the ground.
+        assert!(r.z < 8.0 + 1.0 && r.x > PUSH_SIDE - 4.0, "back foot {r:?}");
+        assert!((l.y - FOOT_FROM_MIDDLE).abs() < 1.0 && l.z > DECK_TOP + 7.0, "front foot {l:?}");
+        let done = solve(&rig, &skel, &skel.rest, &PoseInput { push: 1.0, ..Default::default() }).unwrap();
+        let [_, r] = feet(&skel, &done);
+        assert!((r - Vec3::new(0.0, -FOOT_FROM_MIDDLE, DECK_TOP + 8.0)).length() < 0.5, "back on the deck {r:?}");
+    }
+
+    #[test]
+    fn the_input_survives_its_bytes_and_other_lengths_are_none() {
+        let input = PoseInput {
+            crouch: 0.4,
+            lean: -0.2,
+            board: BoardPose { roll: 1.0, yaw: 2.0, pitch: 0.3, lift: 5.0 },
+            normal: Vec3::new(0.1, 0.0, 0.99),
+            airborne: true,
+            regular: true,
+            push: 0.6,
+            look: 0.1,
+            bob: -2.0,
+            deck_at: Vec3::new(1.0, -2.0, 3.0),
+            torso: 0.3,
+            arms: 0.8,
+            arm_swing: -0.1,
+            head_down: 0.2,
+            twist: 0.05,
+        };
+        assert_eq!(PoseInput::from_bytes(&input.to_bytes()), Some(input));
+        assert_eq!(PoseInput::from_bytes(&[]), None);
+        assert_eq!(PoseInput::from_bytes(&[0; 7]), None);
+    }
+
+    #[test]
+    fn the_body_turns_side_on_when_the_spine_does_not_hang_under_the_pelvis() {
+        // A skeleton where the spine and the pelvis are siblings under a hips bone.
+        let bones: &[(&str, i32, [f32; 3])] = &[
+            ("Scene Root", -1, [0.0, 0.0, 0.0]),
+            ("Bip01", 0, [0.0, 0.0, 96.0]),
+            ("Bip01 Pelvis", 1, [0.0, 0.0, 0.0]),
+            ("Bip01 L Thigh", 2, [-9.0, 0.0, 0.0]),
+            ("Bip01 L Calf", 3, [0.0, 0.0, -45.0]),
+            ("Bip01 L Foot", 4, [0.0, 0.0, -43.0]),
+            ("Bip01 R Thigh", 2, [9.0, 0.0, 0.0]),
+            ("Bip01 R Calf", 6, [0.0, 0.0, -45.0]),
+            ("Bip01 R Foot", 7, [0.0, 0.0, -43.0]),
+            ("Bip01 Spine", 1, [0.0, 0.0, 10.0]),
+            ("Bip01 Spine2", 9, [0.0, 0.0, 25.0]),
+            ("Bip01 L Clavicle", 10, [-10.0, 0.0, 10.0]),
+            ("Bip01 R Clavicle", 10, [10.0, 0.0, 10.0]),
+        ];
+        let skel = Skeleton {
+            names: bones.iter().map(|b| b.0.to_string()).collect(),
+            parents: bones.iter().map(|b| b.1).collect(),
+            rest: bones.iter().map(|b| Xf { rot: Quat::IDENTITY, pos: Vec3::new(b.2[0], b.2[1], b.2[2]) }).collect(),
+        };
+        let rig = Rig::find(&skel).unwrap();
+        assert_eq!(skel.names[rig.hips], "Bip01");
+        let out = solve(&rig, &skel, &skel.rest, &PoseInput::default()).unwrap();
+        let w = skel.world(&out.local);
+        let shoulders = w[12].pos - w[11].pos;
+        // Square (along x) standing; side-on, the shoulder line runs mostly along the board (y).
+        assert!(shoulders.y.abs() > shoulders.x.abs(), "{shoulders:?}");
+    }
+
+    #[test]
+    fn the_feet_reach_the_board_where_it_is_when_the_body_lags() {
+        let skel = skeleton();
+        let rig = Rig::find(&skel).unwrap();
+        let input = PoseInput { deck_at: Vec3::new(0.0, 0.0, 12.0), ..Default::default() };
+        let out = solve(&rig, &skel, &skel.rest, &input).unwrap();
+        let [l, _] = feet(&skel, &out);
+        assert!((l.z - (12.0 + DECK_TOP + 8.0)).abs() < 0.5, "{l:?}");
+        assert!((out.board.pos.z - (12.0 + DECK_TOP)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_torso_bends_toward_the_toes_and_the_arms_rise_with_the_input() {
+        let skel = skeleton();
+        let rig = Rig::find(&skel).unwrap();
+        let chest = |o: &PoseOut| skel.world(&o.local)[skel.find("Bip01 Spine2").unwrap()].pos;
+        let fore = |o: &PoseOut| skel.world(&o.local)[skel.find("Bip01 L Forearm").unwrap()].pos.z;
+        let upright = solve(&rig, &skel, &skel.rest, &PoseInput::default()).unwrap();
+        let bent = solve(&rig, &skel, &skel.rest, &PoseInput { torso: 0.5, ..Default::default() }).unwrap();
+        // Regular rides facing +x: the chest moves that way.
+        assert!(chest(&bent).x > chest(&upright).x + 5.0, "{:?} {:?}", chest(&bent), chest(&upright));
+        let raised = solve(&rig, &skel, &skel.rest, &PoseInput { arms: 1.0, ..Default::default() }).unwrap();
+        assert!(fore(&raised) > fore(&upright) + 2.0);
     }
 
     #[test]

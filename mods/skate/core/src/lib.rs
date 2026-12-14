@@ -6,6 +6,7 @@
 //! Everything here is NVForever's own design and tuning [design]. No other skate
 //! mod's code, data or constants are used (the skate plan on NVForever #7302).
 
+pub mod body;
 pub mod gesture;
 pub mod pose;
 pub mod quat;
