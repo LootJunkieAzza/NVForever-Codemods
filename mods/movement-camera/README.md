@@ -17,6 +17,10 @@ None of them is in the original game, and every switch is off at first.
   swing the camera around you with the mouse. Double-tap again to end it; moving,
   a menu or leaving third person ends it too. The key, how fast the camera swings
   and how far out it goes are yours to set.
+- **Third-person body motion**: in third person your body leans into a run, trails
+  its movement, turns its legs into a diagonal run and sways on quick turns; your
+  head follows the view, and the camera bobs softly and comes down indoors. Each
+  part has its own slider or switch.
 
 ## Good to know
 
@@ -26,9 +30,11 @@ None of them is in the original game, and every switch is off at first.
 - Use either this mod's vanity camera or NVForever's own row, not both on one key.
 - It needs an NVForever with the code-mod interface `third-person-camera`
   ([NVForever#9752](https://github.com/LootJunkieAzza/NVForever/issues/9752),
-  [NVForever#9756](https://github.com/LootJunkieAzza/NVForever/issues/9756)).
+  [NVForever#9756](https://github.com/LootJunkieAzza/NVForever/issues/9756)) and
+  `third-person-body`
+  ([NVForever#9757](https://github.com/LootJunkieAzza/NVForever/issues/9757)).
 - NVForever still has these features as rows of its own (Settings, Gameplay,
-  Camera). Where both ask for a spot, the mod's is used.
+  Camera). Where both are on, the mod's is used.
 
 ## Permissions
 

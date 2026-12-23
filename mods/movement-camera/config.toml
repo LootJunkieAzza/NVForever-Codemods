@@ -126,3 +126,90 @@ decimals = 0
 label = "Vanity camera distance"
 category = "Vanity camera"
 description = "The vanity camera stays within this many units of you, however far the mouse wheel zoomed out."
+
+[body-motion]
+type = "bool"
+default = false
+label = "Third-person body motion"
+category = "Third-person body motion"
+description = "On: in third person your body leans into a run, trails its movement, turns into diagonals and sways on quick turns; the camera follows softly."
+
+[body-head-look]
+type = "text"
+default = "Always"
+widget = "choice"
+choices = ["Off", "Always", "While moving"]
+label = "Head follows the view"
+category = "Third-person body motion"
+description = "Where your head turns while your weapon is away: Off, Always (to where the camera looks), or While moving (only as you move)."
+
+[body-diagonal]
+type = "bool"
+default = true
+label = "Diagonal body turn"
+category = "Third-person body motion"
+description = "On: running forward at an angle turns your legs toward where you go while your upper body keeps facing your aim. Off: the body stays square to the view."
+
+[body-lean]
+type = "float"
+default = 100.0
+min = 0.0
+max = 200.0
+widget = "slider"
+step = 10.0
+decimals = 0
+suffix = "%"
+label = "Body lean"
+category = "Third-person body motion"
+description = "How far your body tilts into the way you run, forward and to the sides; at 100% about 6 degrees at a full run."
+
+[body-lag]
+type = "float"
+default = 100.0
+min = 0.0
+max = 200.0
+widget = "slider"
+step = 10.0
+decimals = 0
+suffix = "%"
+label = "Movement lag"
+category = "Third-person body motion"
+description = "How far your body trails behind as you start, stop and turn your run, and how far the camera trails a climb or a fall."
+
+[body-turn-sway]
+type = "float"
+default = 100.0
+min = 0.0
+max = 200.0
+widget = "slider"
+step = 10.0
+decimals = 0
+suffix = "%"
+label = "Turn sway"
+category = "Third-person body motion"
+description = "How far your body sways against a quick turn of the view, less while aiming; your head keeps facing the view."
+
+[body-head-bob]
+type = "float"
+default = 100.0
+min = 0.0
+max = 200.0
+widget = "slider"
+step = 10.0
+decimals = 0
+suffix = "%"
+label = "Third-person head bob"
+category = "Third-person body motion"
+description = "How far the third-person camera rises and falls with your steps as you move."
+
+[body-interior-drop]
+type = "float"
+default = 8.0
+min = 0.0
+max = 16.0
+widget = "slider"
+step = 1.0
+decimals = 0
+label = "Lower camera indoors"
+category = "Third-person body motion"
+description = "How far the third-person camera comes down indoors, in game units, so rooms are seen from nearer your shoulder."
