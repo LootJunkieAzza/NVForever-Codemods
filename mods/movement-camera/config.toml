@@ -252,4 +252,25 @@ widget = "choice"
 choices = ["25%", "50%", "75%", "100%"]
 label = "Movement weight"
 category = "Movement"
-description = "How heavy movement inertia feels: lower makes speeding up, stopping and crouching quicker."
+description = "How heavy movement inertia and weapon handling feel: lower makes both quicker."
+
+[camera-motion]
+type = "bool"
+default = false
+label = "Camera motion"
+category = "First-person feel"
+description = "On: in first person the view bobs with each step, breathes, gets out of breath after running and jolts when you are hit. Off: NVForever's own setting."
+
+[weapon-handling]
+type = "bool"
+default = false
+label = "Weapon handling"
+category = "First-person feel"
+description = "On: drawing, putting away and aiming a weapon take a moment longer, and longer still for heavier weapons. Movement weight lightens it. Off: NVForever's own setting."
+
+[animation-smoothing]
+type = "bool"
+default = false
+label = "Animation smoothing"
+category = "First-person feel"
+description = "On: in first person drawing, aiming, attacks, reloads and the Pip-Boy ease in and settle softly, taking no longer. Off: NVForever's own setting."

@@ -25,6 +25,12 @@ None of them is in the original game, and every switch is off at first.
   toggle. Stopping low on points leaves you out of breath, with a heartbeat.
 - **Movement inertia**: you speed up, glide to a stop and brake before turning,
   crouching eases, and hard landings slow you. **Movement weight** makes it lighter.
+- **Camera motion**: in first person the view bobs with your steps, breathes, gets
+  out of breath after running and jolts when you are hit.
+- **Weapon handling**: drawing, putting away and aiming take longer, longer still for
+  heavy weapons, and less with high Agility and Strength. Movement weight lightens it.
+- **Animation smoothing**: first-person drawing, aiming, attacks and reloads ease in
+  and settle softly.
 
 ## Good to know
 
@@ -36,16 +42,18 @@ None of them is in the original game, and every switch is off at first.
   ([NVForever#9752](https://github.com/LootJunkieAzza/NVForever/issues/9752),
   [NVForever#9756](https://github.com/LootJunkieAzza/NVForever/issues/9756)),
   `third-person-body`
-  ([NVForever#9757](https://github.com/LootJunkieAzza/NVForever/issues/9757)) and
+  ([NVForever#9757](https://github.com/LootJunkieAzza/NVForever/issues/9757)),
   `player-gait`
-  ([NVForever#9761](https://github.com/LootJunkieAzza/NVForever/issues/9761)).
+  ([NVForever#9761](https://github.com/LootJunkieAzza/NVForever/issues/9761)) and
+  `first-person-feel`
+  ([NVForever#9797](https://github.com/LootJunkieAzza/NVForever/issues/9797)).
 - NVForever still has these features as rows of its own (Settings, Gameplay,
   Camera). Where both are on, the mod's is used.
 
 ## Permissions
 
-`game.read` tells the mod whether your weapon is out and whether you aim;
+`game.read` tells the mod what you do and what you hold;
 `input.bind` is the permission for camera changes and for the mod's keys;
-`physics.write` is for sprint and inertia; `ui` is for the message when you cannot
+`physics.write` is for sprint, inertia and weapon handling; `ui` is for the message when you cannot
 sprint.
 The mod changes nothing else in the game.

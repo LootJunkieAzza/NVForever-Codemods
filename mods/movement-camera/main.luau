@@ -3,7 +3,8 @@
 -- NVForever's optional movement and third-person camera features as a code mod
 -- (LootJunkieAzza/NVForever#9744). In this version: the holstered camera spot, the
 -- closer camera while aiming, the vanity camera on a key, third-person body motion
--- (body_motion.luau), sprint (sprint.luau) and movement inertia.
+-- (body_motion.luau), sprint (sprint.luau), movement inertia, and the first-person feel:
+-- camera motion, weapon handling (weapon_handling.luau) and animation smoothing.
 --
 -- This decides which spot the camera should have and when it circles the player; the engine
 -- moves it, and leaves first person and conversations alone.
@@ -19,6 +20,7 @@ local VANITY = "vanity-camera"
 local cam = nvf.third_person_camera
 local body = nvf.third_person_body
 local gait = nvf.player_gait
+local feel = nvf.first_person_feel
 
 -- The two features' spots; nil while the feature is off.
 local holstered: Spot? = nil
@@ -55,6 +57,13 @@ local REFUSED = {
 -- Movement inertia's weight, nil while it is off; and the one the engine has.
 local ground: number? = nil
 local ground_set: number? = nil
+
+-- The first-person feel: whether each part is on, and what the engine has from this mod. The
+-- movement weight also lightens weapon handling, as in NVForever's own rows.
+local movement_weight = 1
+local camera_motion, handling, smoothing = false, false, false
+local camera_motion_set, smoothing_set = false, false
+local pace_set: any = nil
 
 -- Seconds since the key's first tap; nil while no second tap is waited for.
 local since_tap: number? = nil
@@ -113,9 +122,11 @@ local function read_config()
     if sprint ~= nil and run_key ~= sprint_key and take_key(SPRINT, run_key) then
         sprint_key = run_key
     end
-    ground = if config.get_bool("movement-inertia")
-        then (tonumber((string.gsub(config.get_text("movement-weight") or "100%", "%%", ""))) or 100) / 100
-        else nil
+    movement_weight = (tonumber((string.gsub(config.get_text("movement-weight") or "100%", "%%", ""))) or 100) / 100
+    ground = if config.get_bool("movement-inertia") then movement_weight else nil
+    camera_motion = config.get_bool("camera-motion") == true
+    handling = config.get_bool("weapon-handling") == true
+    smoothing = config.get_bool("animation-smoothing") == true
 end
 
 local function orbiting(): boolean
@@ -199,6 +210,33 @@ local function sprint_tick(dt: number)
     end
 end
 
+local function same_pace(a: any, b: any): boolean
+    return a.draw == b.draw and a.aim_up == b.aim_up and a.aim_down == b.aim_down and a.hands == b.hands
+end
+
+local function feel_tick()
+    if camera_motion ~= camera_motion_set and feel.set_camera_motion(camera_motion) then
+        camera_motion_set = camera_motion
+    end
+    if smoothing ~= smoothing_set and feel.set_clip_smoothing(smoothing) then
+        smoothing_set = smoothing
+    end
+    if not handling then
+        if pace_set ~= nil and feel.set_weapon_pace(nil) then
+            pace_set = nil
+        end
+        return
+    end
+    local now = feel.state()
+    if now == nil then
+        return
+    end
+    local pace = WeaponHandling.pace(now, movement_weight)
+    if (pace_set == nil or not same_pace(pace, pace_set)) and feel.set_weapon_pace(pace) then
+        pace_set = pace
+    end
+end
+
 function on_init()
     read_config()
     events.subscribe("tick")
@@ -224,6 +262,7 @@ function on_event(kind: EventKind, data: any)
     vanity_tick(data.dt)
     body_tick(data.dt)
     sprint_tick(data.dt)
+    feel_tick()
     if ground ~= ground_set and gait.set_ground_weight(ground) then
         ground_set = ground
     end
