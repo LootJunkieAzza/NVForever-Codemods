@@ -13,15 +13,25 @@ None of them is in the original game, and every switch is off at first.
   in close behind your right shoulder, never farther out than the mouse wheel has
   it. Letting go takes it back. Fists and melee weapons leave it where it is.
 
+- **Vanity camera on a key**: in third person, double-tap a key (Z at first) to
+  swing the camera around you with the mouse. Double-tap again to end it; moving,
+  a menu or leaving third person ends it too. The key, how fast the camera swings
+  and how far out it goes are yours to set.
+
 ## Good to know
 
+- Z is also the game's Grab key. NVForever's own row waits to see whether you tap or
+  hold; this mod cannot, so tapping Z at something you can lift may pick it up and
+  drop it. Set another key to avoid that.
+- Use either this mod's vanity camera or NVForever's own row, not both on one key.
 - It needs an NVForever with the code-mod interface `third-person-camera`
-  ([NVForever#9752](https://github.com/LootJunkieAzza/NVForever/issues/9752)).
+  ([NVForever#9752](https://github.com/LootJunkieAzza/NVForever/issues/9752),
+  [NVForever#9756](https://github.com/LootJunkieAzza/NVForever/issues/9756)).
 - NVForever still has these features as rows of its own (Settings, Gameplay,
   Camera). Where both ask for a spot, the mod's is used.
 
 ## Permissions
 
 `game.read` tells the mod whether your weapon is out and whether you aim;
-`input.bind` is the permission for camera changes. The mod adds no key and changes
-nothing else in the game.
+`input.bind` is the permission for camera changes and for the vanity camera's key.
+The mod changes nothing else in the game.

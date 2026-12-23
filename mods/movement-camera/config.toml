@@ -73,3 +73,56 @@ decimals = 0
 label = "Aiming camera distance"
 category = "Aiming camera"
 description = "How far behind you the camera sits while you aim, in game units, never farther than the mouse wheel has it (170 at the start)."
+
+[vanity-camera]
+type = "bool"
+default = false
+label = "Vanity camera on a key"
+category = "Vanity camera"
+description = "On: in third person, double-tap the key below to swing the camera around you with the mouse. Double-tap again or move to end it. Off: the key does nothing."
+
+[vanity-camera-key]
+type = "text"
+default = "Z"
+widget = "keybind"
+label = "Vanity camera key"
+category = "Vanity camera"
+description = "Type the key's name, such as Z, H or MouseMiddle; double-tapping it starts and ends the vanity camera. Z is also Grab: a tap at something you can lift may pick it up and drop it."
+
+[vanity-camera-turn]
+type = "float"
+default = 5.0
+min = 0.5
+max = 10.0
+widget = "slider"
+step = 0.5
+decimals = 1
+suffix = "x"
+label = "Vanity camera turn speed"
+category = "Vanity camera"
+description = "How far the mouse swings the vanity camera around you, as a multiple of how far it turns the view."
+
+[vanity-camera-tilt]
+type = "float"
+default = 3.0
+min = 0.5
+max = 10.0
+widget = "slider"
+step = 0.5
+decimals = 1
+suffix = "x"
+label = "Vanity camera tilt speed"
+category = "Vanity camera"
+description = "How far the mouse swings the vanity camera up and down, as a multiple of how far it turns the view."
+
+[vanity-camera-distance]
+type = "float"
+default = 300.0
+min = 100.0
+max = 450.0
+widget = "slider"
+step = 25.0
+decimals = 0
+label = "Vanity camera distance"
+category = "Vanity camera"
+description = "The vanity camera stays within this many units of you, however far the mouse wheel zoomed out."
