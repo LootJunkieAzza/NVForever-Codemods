@@ -34,6 +34,7 @@
 //! `ChemRedINAlcohol` (the poisons share the equipment type and lack the effect).
 
 mod campfire;
+mod drink;
 mod premades;
 
 use nvforever_codemod::export_codemod_v04;
@@ -178,6 +179,7 @@ impl CodeModV04 for Extras {
     fn init() -> Result<(), String> {
         campfire::init();
         premades::init();
+        drink::init();
         let perks_on = config::get_bool("coop_perks").unwrap_or(true);
         if !perks_on {
             info("co-op perks are off in the settings");
@@ -237,8 +239,13 @@ impl CodeModV04 for Extras {
         }
     }
 
+    fn on_event(event: nvforever_codemod::Event) {
+        drink::on_event(&event);
+    }
+
     fn on_event_v02(event: nvforever_codemod::v02::EventV02) {
         campfire::on_event_v02(&event);
+        drink::on_event_v02(&event);
     }
 
     fn on_second_action(target: u32) {

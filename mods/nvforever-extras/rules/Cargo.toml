@@ -8,6 +8,3 @@ description = "The rules of NVForever Extras' games: plain Rust with no game cal
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-
-# Standalone crate, not part of any workspace above it.
-[workspace]

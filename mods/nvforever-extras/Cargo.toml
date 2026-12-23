@@ -10,10 +10,13 @@ crate-type = ["cdylib"]
 
 [dependencies]
 # The SDK at the NVForever revision that has `content-v04`, `coop-revive-v04`,
-# `second-action-v04`, `world-read-v04`, `lang-v04` and `split-premades-v04`
-# (NVForever #9738, #9741, #9751, #9754 and #9755). Those are not on NVForever's main yet: move this to
+# `second-action-v04`, `world-read-v04`, `lang-v04`, `split-premades-v04`,
+# `actor-control-v04` and `screen-v04`
+# (NVForever #9738, #9741, #9751, #9754, #9755 and #9758). Those are not on NVForever's main yet: move this to
 # the merge commit before the first release.
-nvforever-codemod = { git = "https://github.com/LootJunkieAzza/NVForever", rev = "a616a754e46e2cb7db0a5a0d5000e1069707e265", features = ["v04"] }
+nvforever-codemod = { git = "https://github.com/LootJunkieAzza/NVForever", rev = "b7eb59f98bb7ec4a17d375434b7d4d45bc2cd72c", features = ["v04"] }
+# The contest's rules: no game calls, tested on the machine that builds the mod.
+nvforever-extras-rules = { path = "rules" }
 
 [profile.release]
 codegen-units = 1
@@ -22,5 +25,6 @@ opt-level = "s"
 panic = "abort"
 strip = true
 
-# Standalone crate, not part of any workspace above it.
+# Standalone, not part of any workspace above it; the rules crate is its one member.
 [workspace]
+members = ["rules"]

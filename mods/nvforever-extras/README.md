@@ -40,24 +40,40 @@ tagged skills and one trait. The engine gives each what a new character leaves D
 Mitchell's house with, and starts it outside that house. With this part off, player 2
 has only a copy of player 1's current character.
 
-### The drinking contest (in progress, not playable)
+### The drinking contest (off by default, alone against NPCs)
 
-The contest's rules are in `rules/` (the circles, the drinks, the pushes, Endurance, the
-NPC drinkers; the same on every machine from one seed), with their tests. The rest is
-not written: the bottle on the Prospector Saloon's bar, the stake page, the screen, the
-marks, passing out, the win shot, and co-op.
+With `drink_contest` on, a whiskey bottle stands on a bank note on the Prospector
+Saloon's bar. Use it ("Drink Whiskey") and pick a stake: nothing, or a tenth, a quarter
+or half of your caps. You and up to two of the nearest people who may drink (no
+creature, no child, nobody dead, out cold or fighting) each put that in.
+
+You step up to the bar and a camera across the counter shows the drinkers. On screen is
+a target ring and a ball: keep the ball inside the ring with the move keys or the left
+stick. Every drink shrinks the ring and the pushes get harder; Endurance makes both
+kinder. Leave the ring for too long, or end a drink off centre, and you pass out: your
+body falls back from the bar and stays down until the contest is over. The last one
+standing takes the pot; if the last two fall together everyone gets their stake back.
+Tab gives up.
+
+Off by default while NVForever's engine still has its own copy of the contest (both on
+would put two bottles on the bar). Not written yet: co-op (the bottle says so there),
+the drink in the hand at each drink, the winner's dance, and mouse steering.
+
+The rules are in `rules/` (the same on every machine from one seed), with their tests:
+`cargo test -p nvforever-extras-rules`.
 
 ## What is not in it yet
 
-The minigames and other extras (poker, arm wrestling, the rest of the drinking contest,
+The minigames and other extras (poker, arm wrestling, the drinking contest in co-op,
 darts, pool, Five Finger Fillet, grass fires) move here one by one as the
 code-mod API each needs exists. NVForever #6538 has the list.
 
 ## Needs
 
 NVForever with Code Mods API 0.4 including `content-v04`, `coop-revive-v04`,
-`second-action-v04`, `world-read-v04`, `lang-v04` and `split-premades-v04`
-(NVForever #9738, #9741, #9751, #9754, #9755).
+`second-action-v04`, `world-read-v04`, `lang-v04`, `split-premades-v04`,
+`actor-control-v04` and `screen-v04`
+(NVForever #9738, #9741, #9751, #9754, #9755, #9758).
 
 ## Building and testing
 
