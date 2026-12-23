@@ -1,0 +1,4 @@
+[coop_perks]
+type = "bool"
+default = true
+description = "Co-op perks: Healing Hands and Quack Surgeon are offered at a level-up in a co-op game."

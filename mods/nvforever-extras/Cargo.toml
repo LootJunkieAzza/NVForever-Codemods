@@ -1,0 +1,25 @@
+[package]
+name = "nvforever-extras"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# The SDK at the NVForever revision that has `content-v04` and `coop-revive-v04`
+# (NVForever #9738 and #9741). Those are not on NVForever's main yet: move this to
+# the merge commit before the first release.
+nvforever-codemod = { git = "https://github.com/LootJunkieAzza/NVForever", rev = "c6112f3333e7c6a08957a789cbd59650ceddc8d5", features = ["v04"] }
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+opt-level = "s"
+panic = "abort"
+strip = true
+
+# Standalone crate, not part of any workspace above it.
+[workspace]
