@@ -1,5 +1,68 @@
 # The keys, ranges and defaults are those of the settings rows this mod replaces.
 
+[detached-camera]
+type = "bool"
+default = false
+label = "Detached third-person camera"
+category = "Detached camera"
+description = "On: 360-degree movement in third person: the mouse turns the camera around you and you turn to run whichever way you push. Off: the camera stays behind you."
+
+[detached-camera-sneak]
+type = "text"
+default = "Full"
+widget = "choice"
+choices = ["Full", "Not with the weapon out", "Off"]
+label = "360 while sneaking"
+category = "Detached camera"
+description = "Full: sneaking, you turn to the way you go, the weapon out or away. Not with the weapon out: only with it away. Off: you face where the camera looks."
+
+[detached-camera-weapon-out]
+type = "bool"
+default = false
+label = "360 with the weapon out"
+category = "Detached camera"
+description = "Experimental. On: with your weapon out you turn to run whichever way you push too, and face the camera's way to aim or fire. Off: you face where the camera looks."
+
+[detached-camera-idles]
+type = "bool"
+default = true
+label = "Pause 360 during special idles"
+category = "Detached camera"
+description = "On: while an idle animation plays on you (drinking at a tap, a script's), you keep your facing and move as you push. Off: you turn to the way you move."
+
+[detached-camera-lean]
+type = "bool"
+default = true
+label = "Lean into starts, stops and turns"
+category = "Detached camera"
+description = "On: with 360-degree movement your body leans forward as you set off at a run, back as you stop, and into your turns, with your weapon away."
+
+[detached-camera-turn]
+type = "float"
+default = 10.0
+min = 2.0
+max = 100.0
+widget = "slider"
+step = 1.0
+decimals = 0
+suffix = "%"
+label = "Turn speed while moving"
+category = "Detached camera"
+description = "How quickly you turn to the way you move: the share of the turn left made each 60th of a second, at any frame rate. 100% turns at once."
+
+[detached-camera-face-turn]
+type = "float"
+default = 20.0
+min = 2.0
+max = 100.0
+widget = "slider"
+step = 1.0
+decimals = 0
+suffix = "%"
+label = "Turn speed, weapon out or aiming"
+category = "Detached camera"
+description = "How quickly you turn to face the camera's way as you draw your weapon, aim or use Auto Move: the share of the turn left made each 60th of a second."
+
 [holstered-camera]
 type = "bool"
 default = false

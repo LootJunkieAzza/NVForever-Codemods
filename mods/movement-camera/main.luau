@@ -1,9 +1,9 @@
 --!strict
 -- SPDX-License-Identifier: MIT OR Apache-2.0
 -- NVForever's optional movement and third-person camera features as a code mod
--- (LootJunkieAzza/NVForever#9744). In this version: the holstered camera spot, the
--- closer camera while aiming, the vanity camera on a key, third-person body motion
--- (body_motion.luau), sprint (sprint.luau), movement inertia, and the first-person feel:
+-- (LootJunkieAzza/NVForever#9744): the detached camera (detached_camera.luau), the
+-- holstered camera spot, the closer camera while aiming, the vanity camera on a key,
+-- third-person body motion (body_motion.luau), sprint (sprint.luau), movement inertia, and the first-person feel:
 -- camera motion, weapon handling (weapon_handling.luau) and animation smoothing.
 --
 -- This decides which spot the camera should have and when it circles the player; the engine
@@ -65,6 +65,10 @@ local camera_motion, handling, smoothing = false, false, false
 local camera_motion_set, smoothing_set = false, false
 local pace_set: any = nil
 
+-- The detached camera's settings, nil while it is off; and what the engine has of this mod.
+local detached: any = nil
+local free_set: any = nil
+
 -- Seconds since the key's first tap; nil while no second tap is waited for.
 local since_tap: number? = nil
 
@@ -107,6 +111,16 @@ local function read_config()
             turn_sway = number("body-turn-sway", 100) / 100,
             head_bob = number("body-head-bob", 100) / 100,
             interior_drop = number("body-interior-drop", 8),
+        }
+        else nil
+    detached = if config.get_bool("detached-camera")
+        then {
+            sneak = config.get_text("detached-camera-sneak") or "Full",
+            weapon_out = config.get_bool("detached-camera-weapon-out") == true,
+            pause_for_idles = config.get_bool("detached-camera-idles") ~= false,
+            lean = config.get_bool("detached-camera-lean") ~= false,
+            travel_share = number("detached-camera-turn", 10) / 100,
+            face_share = number("detached-camera-face-turn", 20) / 100,
         }
         else nil
     -- An action takes its key only once the feature is used; registered again it moves.
@@ -172,6 +186,28 @@ local function wanted(): Spot?
         return holstered
     end
     return nil
+end
+
+local function detached_tick(dt: number)
+    if detached == nil then
+        if free_set ~= nil and cam.set_free(nil) then
+            free_set = nil
+            DetachedCamera.reset()
+        end
+        return
+    end
+    local now = cam.posture()
+    if now == nil then
+        return
+    end
+    local does = DetachedCamera.step(detached, now, dt)
+    if free_set ~= nil and free_set.from == detached and free_set.body == does then
+        return
+    end
+    local order = { body = does, travel_share = detached.travel_share, face_share = detached.face_share, lean = detached.lean }
+    if cam.set_free(order) then
+        free_set = { from = detached, body = does }
+    end
 end
 
 -- The engine fades the offset out when it is let go.
@@ -259,6 +295,7 @@ function on_event(kind: EventKind, data: any)
     if kind ~= "tick" then
         return
     end
+    detached_tick(data.dt)
     vanity_tick(data.dt)
     body_tick(data.dt)
     sprint_tick(data.dt)

@@ -1,2 +1,2 @@
 tier = "visual"
-changelog = "Adds the closer camera while aiming, the vanity camera on a key, third-person body motion, sprint, movement inertia, camera motion, weapon handling and animation smoothing, and the camera stays centred while you circle it. Needs a newer NVForever."
+changelog = "Adds the detached camera, the closer camera while aiming, the vanity camera on a key, third-person body motion, sprint, movement inertia, camera motion, weapon handling and animation smoothing, and the camera stays centred while you circle it. Needs a newer NVForever."

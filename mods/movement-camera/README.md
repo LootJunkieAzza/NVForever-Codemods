@@ -6,13 +6,16 @@ None of them is in the original game, and every switch is off at first.
 
 ## In this version
 
+- **Detached camera**: in third person the mouse turns the camera around you, not you,
+  and you turn to run whichever way you push. Drawing your weapon, aiming or firing
+  turns you to face where the camera looks. Options for sneaking, moving with the
+  weapon out, special idles, the lean and how quickly you turn.
 - **Holstered camera spot**: in third person with your weapon away, the camera
   sits at a spot of its own and goes back over your shoulder as you draw. It is
   straight behind you unless you move it with the two sliders.
 - **Closer camera while aiming**: in third person, aiming a gun brings the camera
   in close behind your right shoulder, never farther out than the mouse wheel has
   it. Letting go takes it back. Fists and melee weapons leave it where it is.
-
 - **Vanity camera on a key**: in third person, double-tap a key (Z at first) to
   swing the camera around you with the mouse. Double-tap again to end it; moving,
   a menu or leaving third person ends it too. The key, how fast the camera swings
@@ -40,7 +43,8 @@ None of them is in the original game, and every switch is off at first.
 - Use either this mod's vanity camera or NVForever's own row, not both on one key.
 - It needs an NVForever with the code-mod interface `third-person-camera`
   ([NVForever#9752](https://github.com/LootJunkieAzza/NVForever/issues/9752),
-  [NVForever#9756](https://github.com/LootJunkieAzza/NVForever/issues/9756)),
+  [NVForever#9756](https://github.com/LootJunkieAzza/NVForever/issues/9756),
+  [NVForever#9799](https://github.com/LootJunkieAzza/NVForever/issues/9799)),
   `third-person-body`
   ([NVForever#9757](https://github.com/LootJunkieAzza/NVForever/issues/9757)),
   `player-gait`
