@@ -1,0 +1,31 @@
+# NVForever Extras in 简体中文. These lines were written for NVForever
+# (its lang/ files) and came here with the features they belong to.
+
+name = "简体中文"
+
+[words]
+"Healing Hands" = "妙手回春"
+"Quack Surgeon" = "江湖郎中"
+"Co-op only. Your touch does more than patch a friend up: anyone you revive gets back on their feet with every rad flushed out of their system." = "仅限联机。你的妙手不只是替朋友包扎：被你救起的人站起来时，体内的辐射也被全部清除。"
+"Co-op only. Who needs a Stimpak? You can revive a downed friend with a bottle of liquor instead. A Stimpak is used only when you have nothing to drink." = "仅限联机。谁还需要治疗针？你可以用一瓶烈酒救起倒地的朋友。只有身上没有酒时才会用掉治疗针。"
+"Craft" = "制作"
+"Light fire" = "点燃营火"
+"Drink" = "喝"
+"You" = "你"
+"No stake" = "无赌注"
+"Back off" = "退出"
+"1 drink" = "1 杯"
+"{n} drinks" = "{n} 杯"
+"Nobody" = "无人"
+"out at {n}s" = "第 {n} 秒出局"
+"YOU WIN" = "你赢了"
+"You passed out" = "你醉倒了"
+"Get back in!" = "回到圈内！"
+"Keep it centered" = "保持居中"
+# Written for this mod (the drinking contest's stake box and keys).
+"A drinking contest: the last one standing takes the pot. Your stake, in caps?" = "拼酒比赛：最后还站着的人拿走全部赌注。你押多少瓶盖？"
+"Left stick or WASD: steer    Tab: give up" = "左摇杆或 WASD：控制    Tab：认输"
+"The drinking contest is not played in co-op yet." = "拼酒比赛暂时不能在合作模式中进行。"
+"You cannot cover that stake." = "你的瓶盖不够押这么多。"
+"A draw: your stake is back" = "平局：赌注已退还"
+"You lost" = "你输了"

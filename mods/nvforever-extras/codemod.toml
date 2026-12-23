@@ -1,0 +1,10 @@
+id = "nvforever-extras"
+name = "NVForever Extras"
+version = "0.1.0"
+api = "0.4"
+component = "mod.wasm"
+authors = ["NVForever contributors"]
+license = "GPL-3.0-or-later"
+description = "The content NVForever adds that the original game does not have, in one mod. So far: the co-op perks Healing Hands and Quack Surgeon, lighting cold campfires, split screen's premade characters, and the drinking contest against NPCs."
+permissions = ["config", "content.define", "game.read", "game.write", "events", "net.sync", "input.bind", "ui", "ui.overlay", "dialogue.write", "physics.write"]
+function-prefix = "NvfX_"

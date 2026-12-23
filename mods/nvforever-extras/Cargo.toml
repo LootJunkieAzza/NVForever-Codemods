@@ -1,0 +1,30 @@
+[package]
+name = "nvforever-extras"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# The SDK at the NVForever revision that has `content-v04`, `coop-revive-v04`,
+# `second-action-v04`, `world-read-v04`, `lang-v04`, `split-premades-v04`,
+# `actor-control-v04` and `screen-v04`
+# (NVForever #9738, #9741, #9751, #9754, #9755 and #9758). Those are not on NVForever's main yet: move this to
+# the merge commit before the first release.
+nvforever-codemod = { git = "https://github.com/LootJunkieAzza/NVForever", rev = "b7eb59f98bb7ec4a17d375434b7d4d45bc2cd72c", features = ["v04"] }
+# The contest's rules: no game calls, tested on the machine that builds the mod.
+nvforever-extras-rules = { path = "rules" }
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+opt-level = "s"
+panic = "abort"
+strip = true
+
+# Standalone, not part of any workspace above it; the rules crate is its one member.
+[workspace]
+members = ["rules"]

@@ -1,0 +1,31 @@
+# NVForever Extras in Español. These lines were written for NVForever
+# (its lang/ files) and came here with the features they belong to.
+
+name = "Español"
+
+[words]
+"Healing Hands" = "Manos sanadoras"
+"Quack Surgeon" = "Cirujano matasanos"
+"Co-op only. Your touch does more than patch a friend up: anyone you revive gets back on their feet with every rad flushed out of their system." = "Solo en cooperativo. Tu toque hace más que remendar a un amigo: quien reanimes se levanta con todos los rads eliminados de su cuerpo."
+"Co-op only. Who needs a Stimpak? You can revive a downed friend with a bottle of liquor instead. A Stimpak is used only when you have nothing to drink." = "Solo en cooperativo. ¿Quién necesita un Estimulante? Puedes reanimar a un amigo caído con una botella de licor. Solo se usa un Estimulante cuando no tienes nada que beber."
+"Craft" = "Fabricar"
+"Light fire" = "Encender fuego"
+"Drink" = "Beber"
+"You" = "Tú"
+"No stake" = "Sin apuesta"
+"Back off" = "Echarse atrás"
+"1 drink" = "1 trago"
+"{n} drinks" = "{n} tragos"
+"Nobody" = "Nadie"
+"out at {n}s" = "fuera a los {n} s"
+"YOU WIN" = "GANAS"
+"You passed out" = "Te has desmayado"
+"Get back in!" = "¡Vuelve al círculo!"
+"Keep it centered" = "Mantente en el centro"
+# Written for this mod (the drinking contest's stake box and keys).
+"A drinking contest: the last one standing takes the pot. Your stake, in caps?" = "Un concurso de bebida: el último en pie se lleva el bote. ¿Tu apuesta, en chapas?"
+"Left stick or WASD: steer    Tab: give up" = "Stick izquierdo o WASD: dirigir    Tab: rendirse"
+"The drinking contest is not played in co-op yet." = "El concurso de bebida aún no se juega en cooperativo."
+"You cannot cover that stake." = "No puedes cubrir esa apuesta."
+"A draw: your stake is back" = "Empate: recuperas tu apuesta"
+"You lost" = "Has perdido"

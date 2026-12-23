@@ -1,0 +1,31 @@
+# NVForever Extras in Français. These lines were written for NVForever
+# (its lang/ files) and came here with the features they belong to.
+
+name = "Français"
+
+[words]
+"Healing Hands" = "Mains guérisseuses"
+"Quack Surgeon" = "Chirurgien charlatan"
+"Co-op only. Your touch does more than patch a friend up: anyone you revive gets back on their feet with every rad flushed out of their system." = "Coop uniquement. Votre toucher fait plus que rafistoler un ami : toute personne que vous réanimez se relève, débarrassée de tous ses rads."
+"Co-op only. Who needs a Stimpak? You can revive a downed friend with a bottle of liquor instead. A Stimpak is used only when you have nothing to drink." = "Coop uniquement. Qui a besoin d'un Stimpak ? Vous pouvez réanimer un ami à terre avec une bouteille d'alcool. Un Stimpak n'est utilisé que si vous n'avez rien à boire."
+"Craft" = "Fabriquer"
+"Light fire" = "Allumer le feu"
+"Drink" = "Boire"
+"You" = "Vous"
+"No stake" = "Pas de mise"
+"Back off" = "Se retirer"
+"1 drink" = "1 verre"
+"{n} drinks" = "{n} verres"
+"Nobody" = "Personne"
+"out at {n}s" = "éliminé à {n} s"
+"YOU WIN" = "VOUS GAGNEZ"
+"You passed out" = "Vous avez tourné de l'œil"
+"Get back in!" = "Revenez dans le cercle !"
+"Keep it centered" = "Restez au centre"
+# Written for this mod (the drinking contest's stake box and keys).
+"A drinking contest: the last one standing takes the pot. Your stake, in caps?" = "Un concours de boisson : le dernier debout remporte le pot. Votre mise, en capsules ?"
+"Left stick or WASD: steer    Tab: give up" = "Stick gauche ou WASD : diriger    Tab : abandonner"
+"The drinking contest is not played in co-op yet." = "Le concours de boisson ne se joue pas encore en coop."
+"You cannot cover that stake." = "Vous ne pouvez pas couvrir cette mise."
+"A draw: your stake is back" = "Égalité : votre mise vous est rendue"
+"You lost" = "Vous avez perdu"
