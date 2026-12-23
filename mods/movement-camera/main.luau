@@ -2,8 +2,8 @@
 -- SPDX-License-Identifier: MIT OR Apache-2.0
 -- NVForever's optional movement and third-person camera features as a code mod
 -- (LootJunkieAzza/NVForever#9744). In this version: the holstered camera spot, the
--- closer camera while aiming, the vanity camera on a key, and third-person body motion
--- (body_motion.luau).
+-- closer camera while aiming, the vanity camera on a key, third-person body motion
+-- (body_motion.luau), sprint (sprint.luau) and movement inertia.
 --
 -- This decides which spot the camera should have and when it circles the player; the engine
 -- moves it, and leaves first person and conversations alone.
@@ -18,6 +18,7 @@ local VANITY = "vanity-camera"
 
 local cam = nvf.third_person_camera
 local body = nvf.third_person_body
+local gait = nvf.player_gait
 
 -- The two features' spots; nil while the feature is off.
 local holstered: Spot? = nil
@@ -38,11 +39,36 @@ local motion: any = nil
 -- Whether the engine has a body offset of this mod.
 local moving_body = false
 
+-- Sprint's settings, nil while the feature is off or has no key; the key its action has;
+-- and whether the engine has a sprint of this mod.
+local SPRINT = "sprint"
+local sprint: any = nil
+local sprint_key: string? = nil
+local sprint_set = false
+
+-- What a refused press says, for the two reasons you cannot see.
+local REFUSED = {
+    ["overencumbered"] = "Carrying too much to sprint.",
+    ["out of points"] = "Not enough Action Points to sprint.",
+}
+
+-- Movement inertia's weight, nil while it is off; and the one the engine has.
+local ground: number? = nil
+local ground_set: number? = nil
+
 -- Seconds since the key's first tap; nil while no second tap is waited for.
 local since_tap: number? = nil
 
 local function number(key: string, default: number): number
     return config.get_float(key) or default
+end
+
+local function take_key(action: string, key: string): boolean
+    local handle, err = input.register_action(action, key)
+    if handle == nil then
+        log.warn(`movement-camera: the key {key} cannot be used: {if err then err.message else "?"}`)
+    end
+    return handle ~= nil
 end
 
 local function read_config()
@@ -74,16 +100,22 @@ local function read_config()
             interior_drop = number("body-interior-drop", 8),
         }
         else nil
-    -- The action takes the key only once the feature is used; registered again it moves.
+    -- An action takes its key only once the feature is used; registered again it moves.
     local key = config.get_text("vanity-camera-key") or "Z"
-    if vanity ~= nil and key ~= vanity_key then
-        local handle, err = input.register_action(VANITY, key)
-        if handle ~= nil then
-            vanity_key = key
-        else
-            log.warn(`movement-camera: the key {key} cannot be used: {if err then err.message else "?"}`)
-        end
+    if vanity ~= nil and key ~= vanity_key and take_key(VANITY, key) then
+        vanity_key = key
     end
+
+    local run_key = config.get_text("sprint-key") or ""
+    sprint = if config.get_bool("sprint") and run_key ~= ""
+        then { toggle = config.get_text("sprint-mode") == "Toggle" }
+        else nil
+    if sprint ~= nil and run_key ~= sprint_key and take_key(SPRINT, run_key) then
+        sprint_key = run_key
+    end
+    ground = if config.get_bool("movement-inertia")
+        then (tonumber((string.gsub(config.get_text("movement-weight") or "100%", "%%", ""))) or 100) / 100
+        else nil
 end
 
 local function orbiting(): boolean
@@ -145,6 +177,28 @@ local function body_tick(dt: number)
     end
 end
 
+local function sprint_tick(dt: number)
+    if sprint == nil then
+        if sprint_set and gait.set_sprint(nil) then
+            sprint_set = false
+            Sprint.reset()
+        end
+        return
+    end
+    local now = gait.state()
+    if now == nil then
+        return
+    end
+    local order, refused = Sprint.step(sprint, now, input.is_pressed(SPRINT), dt)
+    if gait.set_sprint(order) then
+        sprint_set = true
+    end
+    local text = if refused ~= nil then REFUSED[refused] else nil
+    if text ~= nil then
+        ui.show_message(text)
+    end
+end
+
 function on_init()
     read_config()
     events.subscribe("tick")
@@ -169,6 +223,10 @@ function on_event(kind: EventKind, data: any)
     end
     vanity_tick(data.dt)
     body_tick(data.dt)
+    sprint_tick(data.dt)
+    if ground ~= ground_set and gait.set_ground_weight(ground) then
+        ground_set = ground
+    end
     local spot = wanted()
     if spot ~= current and cam.set_spot(spot) then
         current = spot

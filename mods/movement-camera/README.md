@@ -21,6 +21,10 @@ None of them is in the original game, and every switch is off at first.
   its movement, turns its legs into a diagonal run and sways on quick turns; your
   head follows the view, and the camera bobs softly and comes down indoors. Each
   part has its own slider or switch.
+- **Sprint**: a key of your choice runs faster for Action Points, held or as a
+  toggle. Stopping low on points leaves you out of breath, with a heartbeat.
+- **Movement inertia**: you speed up, glide to a stop and brake before turning,
+  crouching eases, and hard landings slow you. **Movement weight** makes it lighter.
 
 ## Good to know
 
@@ -30,14 +34,18 @@ None of them is in the original game, and every switch is off at first.
 - Use either this mod's vanity camera or NVForever's own row, not both on one key.
 - It needs an NVForever with the code-mod interface `third-person-camera`
   ([NVForever#9752](https://github.com/LootJunkieAzza/NVForever/issues/9752),
-  [NVForever#9756](https://github.com/LootJunkieAzza/NVForever/issues/9756)) and
+  [NVForever#9756](https://github.com/LootJunkieAzza/NVForever/issues/9756)),
   `third-person-body`
-  ([NVForever#9757](https://github.com/LootJunkieAzza/NVForever/issues/9757)).
+  ([NVForever#9757](https://github.com/LootJunkieAzza/NVForever/issues/9757)) and
+  `player-gait`
+  ([NVForever#9761](https://github.com/LootJunkieAzza/NVForever/issues/9761)).
 - NVForever still has these features as rows of its own (Settings, Gameplay,
   Camera). Where both are on, the mod's is used.
 
 ## Permissions
 
 `game.read` tells the mod whether your weapon is out and whether you aim;
-`input.bind` is the permission for camera changes and for the vanity camera's key.
+`input.bind` is the permission for camera changes and for the mod's keys;
+`physics.write` is for sprint and inertia; `ui` is for the message when you cannot
+sprint.
 The mod changes nothing else in the game.

@@ -213,3 +213,43 @@ decimals = 0
 label = "Lower camera indoors"
 category = "Third-person body motion"
 description = "How far the third-person camera comes down indoors, in game units, so rooms are seen from nearer your shoulder."
+
+[sprint]
+type = "bool"
+default = false
+label = "Sprint"
+category = "Movement"
+description = "On: the Sprint key runs faster for Action Points. Aiming, attacking, reloading, sneaking, carrying too much, water and no Action Points stop it. Set its key below."
+
+[sprint-key]
+type = "text"
+default = ""
+widget = "keybind"
+label = "Sprint key"
+category = "Movement"
+description = "The key to sprint with. Sprint does nothing until you set one."
+
+[sprint-mode]
+type = "text"
+default = "Hold"
+widget = "choice"
+choices = ["Hold", "Toggle"]
+label = "Sprint mode"
+category = "Movement"
+description = "Hold: sprint while the key is held. Toggle: a press sprints until you press it again, stop going forward, aim, attack, reload, sneak or run out of Action Points."
+
+[movement-inertia]
+type = "bool"
+default = false
+label = "Movement inertia"
+category = "Movement"
+description = "On: you speed up, glide to a stop and brake before turning; crouching eases, and landings dip and slow you by the fall. Off: NVForever's own setting."
+
+[movement-weight]
+type = "text"
+default = "100%"
+widget = "choice"
+choices = ["25%", "50%", "75%", "100%"]
+label = "Movement weight"
+category = "Movement"
+description = "How heavy movement inertia feels: lower makes speeding up, stopping and crouching quicker."

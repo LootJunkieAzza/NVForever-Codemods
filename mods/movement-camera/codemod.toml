@@ -1,12 +1,12 @@
 id = "movement-camera"
 name = "Movement & Camera"
-version = "0.4.0"
+version = "0.5.0"
 api = "0.4"
 runtime = "luau"
-scripts = ["body_motion.luau", "main.luau"]
+scripts = ["body_motion.luau", "sprint.luau", "main.luau"]
 authors = ["NVForever contributors"]
 license = "MIT OR Apache-2.0"
-description = "NVForever's optional movement and third-person camera features, each with its own switch. This version has the holstered camera spot, the closer camera while aiming, the vanity camera on a key and third-person body motion."
-permissions = ["events", "config", "game.read", "input.bind"]
-script-permissions = ["events", "config", "game.read", "input.bind"]
+description = "NVForever's optional movement and third-person camera features, each with its own switch. This version has the holstered camera spot, the closer camera while aiming, the vanity camera on a key, third-person body motion, sprint and movement inertia."
+permissions = ["events", "config", "game.read", "input.bind", "physics.write", "ui"]
+script-permissions = ["events", "config", "game.read", "input.bind", "physics.write", "ui"]
 function-prefix = "MovementCamera_"
