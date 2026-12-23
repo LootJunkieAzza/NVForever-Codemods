@@ -30,3 +30,46 @@ decimals = 0
 label = "Holstered camera height"
 category = "Holstered camera"
 description = "How high the camera sits with your weapon away, in game units: -10 is the drawn shoulder's height; higher numbers raise it over your head."
+
+[aim-shoulder-camera]
+type = "bool"
+default = false
+label = "Closer camera while aiming"
+category = "Aiming camera"
+description = "On: in third person, aiming a gun brings the camera in close behind your right shoulder, set below; letting go takes it back. Off: it stays where it is."
+
+[aim-shoulder-camera-x]
+type = "float"
+default = 35.0
+min = -60.0
+max = 60.0
+widget = "slider"
+step = 5.0
+decimals = 0
+label = "Aiming camera sideways"
+category = "Aiming camera"
+description = "How far right of you the camera sits while you aim, in game units (the camera over your shoulder sits at 40 when you do not aim)."
+
+[aim-shoulder-camera-z]
+type = "float"
+default = 5.0
+min = -40.0
+max = 40.0
+widget = "slider"
+step = 5.0
+decimals = 0
+label = "Aiming camera height"
+category = "Aiming camera"
+description = "How high the camera sits while you aim, in game units: -10 is the shoulder camera's height when you do not aim; higher numbers raise it."
+
+[aim-shoulder-camera-distance]
+type = "float"
+default = 70.0
+min = 40.0
+max = 170.0
+widget = "slider"
+step = 5.0
+decimals = 0
+label = "Aiming camera distance"
+category = "Aiming camera"
+description = "How far behind you the camera sits while you aim, in game units, never farther than the mouse wheel has it (170 at the start)."

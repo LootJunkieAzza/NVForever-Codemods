@@ -1,2 +1,2 @@
 tier = "visual"
-changelog = "First version: the holstered camera spot."
+changelog = "Adds the closer camera while aiming, and the camera stays centred while you circle it. Needs a newer NVForever."

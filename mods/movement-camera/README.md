@@ -9,18 +9,19 @@ None of them is in the original game, and every switch is off at first.
 - **Holstered camera spot**: in third person with your weapon away, the camera
   sits at a spot of its own and goes back over your shoulder as you draw. It is
   straight behind you unless you move it with the two sliders.
+- **Closer camera while aiming**: in third person, aiming a gun brings the camera
+  in close behind your right shoulder, never farther out than the mouse wheel has
+  it. Letting go takes it back. Fists and melee weapons leave it where it is.
 
 ## Good to know
 
-- NVForever still has this feature as rows of its own (Settings, Gameplay,
-  Camera). Leave those off while you use the mod: with both on, the camera moves
-  twice.
-- While you circle the camera around yourself, it sits off to one side instead of
-  centring on you. The game does not tell code mods that the camera circles.
+- It needs an NVForever with the code-mod interface `third-person-camera`
+  ([NVForever#9752](https://github.com/LootJunkieAzza/NVForever/issues/9752)).
+- NVForever still has these features as rows of its own (Settings, Gameplay,
+  Camera). Where both ask for a spot, the mod's is used.
 
 ## Permissions
 
-`game.write` is what any call of a script function needs. The mod only asks
-questions with it (first or third person, weapon out, in a conversation, the
-shoulder settings) and changes nothing in the game. `input.bind` is the
-permission for camera layers; the mod adds no key.
+`game.read` tells the mod whether your weapon is out and whether you aim;
+`input.bind` is the permission for camera changes. The mod adds no key and changes
+nothing else in the game.

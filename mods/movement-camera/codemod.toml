@@ -1,12 +1,12 @@
 id = "movement-camera"
 name = "Movement & Camera"
-version = "0.1.0"
-api = "0.2"
+version = "0.2.0"
+api = "0.4"
 runtime = "luau"
 scripts = ["main.luau"]
 authors = ["NVForever contributors"]
 license = "MIT OR Apache-2.0"
-description = "NVForever's optional movement and third-person camera features, each with its own switch. This version has the holstered camera spot."
-permissions = ["events", "config", "game.write", "input.bind"]
-script-permissions = ["events", "config", "game.write", "input.bind"]
+description = "NVForever's optional movement and third-person camera features, each with its own switch. This version has the holstered camera spot and the closer camera while aiming."
+permissions = ["events", "config", "game.read", "input.bind"]
+script-permissions = ["events", "config", "game.read", "input.bind"]
 function-prefix = "MovementCamera_"
