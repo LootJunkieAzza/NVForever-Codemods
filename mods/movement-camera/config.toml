@@ -1,0 +1,32 @@
+# The keys, ranges and defaults are those of the settings rows this mod replaces.
+
+[holstered-camera]
+type = "bool"
+default = false
+label = "Holstered camera spot"
+category = "Holstered camera"
+description = "On: in third person with your weapon away the camera sits at a spot of its own, set below, and moves back over your shoulder as you draw. Off: one spot."
+
+[holstered-camera-x]
+type = "float"
+default = 0.0
+min = -60.0
+max = 60.0
+widget = "slider"
+step = 5.0
+decimals = 0
+label = "Holstered camera sideways"
+category = "Holstered camera"
+description = "How far right of you the camera sits with your weapon away, in game units: 0 straight behind you, below 0 to your left (the drawn shoulder is 40)."
+
+[holstered-camera-z]
+type = "float"
+default = -10.0
+min = -40.0
+max = 40.0
+widget = "slider"
+step = 5.0
+decimals = 0
+label = "Holstered camera height"
+category = "Holstered camera"
+description = "How high the camera sits with your weapon away, in game units: -10 is the drawn shoulder's height; higher numbers raise it over your head."
