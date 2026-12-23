@@ -97,7 +97,7 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 [[package]]
 name = "nvforever-codemod"
 version = "0.1.0"
-source = "git+https://github.com/LootJunkieAzza/NVForever?rev=c6112f3333e7c6a08957a789cbd59650ceddc8d5#c6112f3333e7c6a08957a789cbd59650ceddc8d5"
+source = "git+https://github.com/LootJunkieAzza/NVForever?rev=a8409e55c2b5e86832a94c8f120f51a487a8620c#a8409e55c2b5e86832a94c8f120f51a487a8620c"
 dependencies = [
  "wit-bindgen",
 ]

@@ -17,9 +17,9 @@
 //!   (`set-revive-item`). With no drink, or without the perk, it takes its claim
 //!   back and the engine uses a Stimpak. The engine checks every claim itself.
 //! - **Healing Hands** (both games): when this player's revive took
-//!   (`coop-revive-given`) and it has the perk, the mod sends the revived player a
+//!   (`revive-given`) and it has the perk, the mod sends the revived player a
 //!   message. That player's copy of the mod acts on it only when it comes from the
-//!   player its own `coop-revived` named, within [`CURE_WINDOW_HOURS`] of it, and then
+//!   player its own `revived` event named, within [`CURE_WINDOW_HOURS`] of it, and then
 //!   takes the player's rads to 0. A message with no matching revive does nothing.
 //!
 //! What is alcohol: an ingestible of equipment type 13 that has the base effect
@@ -29,7 +29,7 @@ use nvforever_codemod::export_codemod_v04;
 use nvforever_codemod::v02::PerkDef;
 use nvforever_codemod::v03::{coop_net, events_v03, EventKindV03, EventV03};
 use nvforever_codemod::v04::{
-    content_v04, coop_revive_v04, events_v04, CodeModV04, EventV04, EventV04Kind, PerkExtras,
+    content_v04, coop_revive_v04, CodeModV04, CoopReviveEvent, CoopReviveEventKind, PerkExtras,
     PerkRequirement,
 };
 use nvforever_codemod::{actors, config, forms, game_time, inventory, log, script, Value};
@@ -189,25 +189,25 @@ impl CodeModV04 for Extras {
             *s = State { perks_on, healing_hands, quack_surgeon, alcohol_effect, revived: None };
         });
         for kind in [
-            EventV04Kind::CoopPlayerDowned,
-            EventV04Kind::CoopPlayerUp,
-            EventV04Kind::CoopReviveGiven,
-            EventV04Kind::CoopRevived,
+            CoopReviveEventKind::PlayerDowned,
+            CoopReviveEventKind::PlayerUp,
+            CoopReviveEventKind::ReviveGiven,
+            CoopReviveEventKind::Revived,
         ] {
-            events_v04::subscribe_v04(kind);
+            coop_revive_v04::subscribe(kind);
         }
         events_v03::subscribe_v03(EventKindV03::NetMessage);
         info("co-op perks registered: Healing Hands, Quack Surgeon");
         Ok(())
     }
 
-    fn on_event_v04(event: EventV04) {
+    fn on_coop_revive_event(event: CoopReviveEvent) {
         if !STATE.with_borrow(|s| s.perks_on) {
             return;
         }
         match event {
-            EventV04::CoopPlayerDowned(_) | EventV04::CoopPlayerUp(_) => refresh_revive_item(),
-            EventV04::CoopReviveGiven(e) => {
+            CoopReviveEvent::PlayerDowned(_) | CoopReviveEvent::PlayerUp(_) => refresh_revive_item(),
+            CoopReviveEvent::ReviveGiven(e) => {
                 // Healing Hands: tell the revived player's copy of this mod.
                 if has_perk(STATE.with_borrow(|s| s.healing_hands)) {
                     if let Err(err) = coop_net::send_to_peer(e.target_peer, CURE_CHANNEL, &[1], true) {
@@ -217,10 +217,9 @@ impl CodeModV04 for Extras {
                 // The drink just used may have been the last of its kind.
                 refresh_revive_item();
             }
-            EventV04::CoopRevived(e) => {
+            CoopReviveEvent::Revived(e) => {
                 STATE.with_borrow_mut(|s| s.revived = Some((e.by_peer, now_hours())));
             }
-            _ => {}
         }
     }
 

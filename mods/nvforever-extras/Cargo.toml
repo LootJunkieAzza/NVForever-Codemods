@@ -12,7 +12,7 @@ crate-type = ["cdylib"]
 # The SDK at the NVForever revision that has `content-v04` and `coop-revive-v04`
 # (NVForever #9738 and #9741). Those are not on NVForever's main yet: move this to
 # the merge commit before the first release.
-nvforever-codemod = { git = "https://github.com/LootJunkieAzza/NVForever", rev = "c6112f3333e7c6a08957a789cbd59650ceddc8d5", features = ["v04"] }
+nvforever-codemod = { git = "https://github.com/LootJunkieAzza/NVForever", rev = "a8409e55c2b5e86832a94c8f120f51a487a8620c", features = ["v04"] }
 
 [profile.release]
 codegen-units = 1
