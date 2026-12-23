@@ -6,4 +6,5 @@
 //! the mod; the mod itself is a WebAssembly component and its game calls only exist
 //! inside the game.
 
+pub mod drink_bar;
 pub mod drink_contest;
