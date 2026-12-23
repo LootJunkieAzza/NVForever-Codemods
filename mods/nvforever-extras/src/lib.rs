@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! NVForever Extras: the content NVForever adds that the original game does not
 //! have, in one code mod (NVForever #6538). The engine has none of it built in.
 //!
@@ -11,7 +11,7 @@
 //! Healing Hands and Quack Surgeon, registered through the content registry
 //! (`content-v04.define-perk-v04`): one rank, playable, from level 2, Medicine 30 and
 //! Charisma 5, offered only in a co-op game. The names and descriptions are
-//! NVForever's own words.
+//! NVForever's own words, shown in the player's language (`assets/lang/`).
 //!
 //! What they do rides on the engine's co-op revive through `coop-revive-v04`; the
 //! revive itself is the engine's.
@@ -35,8 +35,8 @@ use nvforever_codemod::export_codemod_v04;
 use nvforever_codemod::v02::PerkDef;
 use nvforever_codemod::v03::{coop_net, events_v03, EventKindV03, EventV03};
 use nvforever_codemod::v04::{
-    content_v04, coop_revive_v04, CodeModV04, CoopReviveEvent, CoopReviveEventKind, PerkExtras,
-    PerkRequirement,
+    content_v04, coop_revive_v04, lang_v04, CodeModV04, CoopReviveEvent, CoopReviveEventKind,
+    PerkExtras, PerkRequirement,
 };
 use nvforever_codemod::{actors, config, forms, game_time, inventory, log, script, Value};
 use std::cell::RefCell;
@@ -140,11 +140,12 @@ fn refresh_revive_item() {
 }
 
 fn define_perk(key: &str, name: &str, description: &str, icon: &str) -> Option<u32> {
+    // In the player's language where this mod has the line (`assets/lang/`).
     let spec = PerkDef {
         key: key.into(),
         clone_from: None,
-        name: name.into(),
-        description: description.into(),
+        name: lang_v04::translate(name),
+        description: lang_v04::translate(description),
         min_level: LEVEL,
         ranks: 1,
         playable: true,

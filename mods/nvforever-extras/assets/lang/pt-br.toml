@@ -1,0 +1,12 @@
+# NVForever Extras in Português (Brasil). These lines were written for NVForever
+# (its lang/ files) and came here with the features they belong to.
+
+name = "Português (Brasil)"
+
+[words]
+"Healing Hands" = "Mãos Curativas"
+"Quack Surgeon" = "Cirurgião de Araque"
+"Co-op only. Your touch does more than patch a friend up: anyone you revive gets back on their feet with every rad flushed out of their system." = "Só no co-op. Seu toque faz mais que socorrer um amigo: quem você reanima volta de pé, com toda a radiação eliminada do corpo."
+"Co-op only. Who needs a Stimpak? You can revive a downed friend with a bottle of liquor instead. A Stimpak is used only when you have nothing to drink." = "Só no co-op. Quem precisa de Stimpak? Você pode reanimar um amigo caído com uma garrafa de bebida. O Stimpak só é usado se você não tiver o que beber."
+"Craft" = "Criar"
+"Light fire" = "Acender fogo"

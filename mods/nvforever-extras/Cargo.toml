@@ -2,7 +2,7 @@
 name = "nvforever-extras"
 version = "0.1.0"
 edition = "2021"
-license = "MIT OR Apache-2.0"
+license = "GPL-3.0-or-later"
 publish = false
 
 [lib]
@@ -10,9 +10,10 @@ crate-type = ["cdylib"]
 
 [dependencies]
 # The SDK at the NVForever revision that has `content-v04`, `coop-revive-v04`,
-# `second-action-v04` and `world-read-v04` (NVForever #9738, #9741 and #9751). Those are not on NVForever's main yet: move this to
+# `second-action-v04`, `world-read-v04` and `lang-v04` (NVForever #9738, #9741, #9751
+# and #9754). Those are not on NVForever's main yet: move this to
 # the merge commit before the first release.
-nvforever-codemod = { git = "https://github.com/LootJunkieAzza/NVForever", rev = "f824b1c39d5a37677f83b2028bde0469fb4f878b", features = ["v04"] }
+nvforever-codemod = { git = "https://github.com/LootJunkieAzza/NVForever", rev = "eaff3726ee745a959f7bf3fa4c1d596e6b9fd1bc", features = ["v04"] }
 
 [profile.release]
 codegen-units = 1

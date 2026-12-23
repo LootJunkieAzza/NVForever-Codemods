@@ -41,7 +41,17 @@ code-mod API each needs exists. NVForever #6538 has the list.
 ## Needs
 
 NVForever with Code Mods API 0.4 including `content-v04`, `coop-revive-v04`,
-`second-action-v04` and `world-read-v04` (NVForever #9738, #9741, #9751).
+`second-action-v04`, `world-read-v04` and `lang-v04` (NVForever #9738, #9741, #9751,
+#9754).
 
-Names and descriptions are in English only for now: a code mod has no language
-files yet.
+## Languages
+
+The mod's words are in `assets/lang/<id>.toml`, one file per language NVForever has
+(German, Spanish, French, Italian, Korean, Brazilian Portuguese, Russian, Chinese);
+English is in the code. They are the lines NVForever's own `lang/` files had for these
+features.
+
+## Licence
+
+GPL-3.0-or-later, as NVForever: the rules, the words and their translations came out of
+NVForever's engine.

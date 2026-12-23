@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT OR Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Lighting cold campfires (NVForever's own, not in the original game).
 //!
 //! Many of the game's campfires stand cold: logs and stones, nothing burning, and the
@@ -19,7 +19,7 @@
 //!   is taken back, so a campfire is never left looking lit with no flame.
 
 use nvforever_codemod::v02::{events_v02, EventKindV02, EventV02};
-use nvforever_codemod::v04::{second_action_v04, world_read_v04};
+use nvforever_codemod::v04::{lang_v04, second_action_v04, world_read_v04};
 use nvforever_codemod::{config, forms, log, refs};
 use std::cell::RefCell;
 
@@ -30,7 +30,7 @@ const FIRE: &str = "FXFireSmall01";
 const LIGHT: &str = "FireBrightOrange";
 /// A fire this near a campfire (game units, in its cell) is the campfire's own.
 const FIRE_NEAR: f32 = 150.0;
-/// The words on the prompt.
+/// The words on the prompt, in English; shown in the player's language.
 const WORD: &str = "Light fire";
 const ACTIVATE_WORD: &str = "Craft";
 
@@ -108,7 +108,8 @@ fn claim(target: Option<u32>) {
     }
     match cold {
         Some(r) => {
-            if let Err(e) = second_action_v04::set_second_action(r, WORD, Some(ACTIVATE_WORD)) {
+            let (word, activate) = (lang_v04::translate(WORD), lang_v04::translate(ACTIVATE_WORD));
+            if let Err(e) = second_action_v04::set_second_action(r, &word, Some(&activate)) {
                 warn(&format!("lighting campfires: no second action: {}", e.message));
                 return;
             }

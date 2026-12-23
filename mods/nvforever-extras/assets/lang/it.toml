@@ -1,0 +1,12 @@
+# NVForever Extras in Italiano. These lines were written for NVForever
+# (its lang/ files) and came here with the features they belong to.
+
+name = "Italiano"
+
+[words]
+"Healing Hands" = "Mani guaritrici"
+"Quack Surgeon" = "Chirurgo ciarlatano"
+"Co-op only. Your touch does more than patch a friend up: anyone you revive gets back on their feet with every rad flushed out of their system." = "Solo in cooperativa. Il tuo tocco fa più che rattoppare un amico: chiunque rianimi si rialza con ogni rad eliminato dal corpo."
+"Co-op only. Who needs a Stimpak? You can revive a downed friend with a bottle of liquor instead. A Stimpak is used only when you have nothing to drink." = "Solo in cooperativa. Chi ha bisogno di uno Stimpak? Puoi rianimare un amico a terra con una bottiglia di liquore. Lo Stimpak si usa solo quando non hai niente da bere."
+"Craft" = "Fabbrica"
+"Light fire" = "Accendi il fuoco"

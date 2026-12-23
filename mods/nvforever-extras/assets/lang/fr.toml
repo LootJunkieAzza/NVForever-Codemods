@@ -1,0 +1,12 @@
+# NVForever Extras in Français. These lines were written for NVForever
+# (its lang/ files) and came here with the features they belong to.
+
+name = "Français"
+
+[words]
+"Healing Hands" = "Mains guérisseuses"
+"Quack Surgeon" = "Chirurgien charlatan"
+"Co-op only. Your touch does more than patch a friend up: anyone you revive gets back on their feet with every rad flushed out of their system." = "Coop uniquement. Votre toucher fait plus que rafistoler un ami : toute personne que vous réanimez se relève, débarrassée de tous ses rads."
+"Co-op only. Who needs a Stimpak? You can revive a downed friend with a bottle of liquor instead. A Stimpak is used only when you have nothing to drink." = "Coop uniquement. Qui a besoin d'un Stimpak ? Vous pouvez réanimer un ami à terre avec une bouteille d'alcool. Un Stimpak n'est utilisé que si vous n'avez rien à boire."
+"Craft" = "Fabriquer"
+"Light fire" = "Allumer le feu"

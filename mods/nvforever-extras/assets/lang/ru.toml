@@ -1,0 +1,12 @@
+# NVForever Extras in Русский. These lines were written for NVForever
+# (its lang/ files) and came here with the features they belong to.
+
+name = "Русский"
+
+[words]
+"Healing Hands" = "Целительные руки"
+"Quack Surgeon" = "Знахарь-хирург"
+"Co-op only. Your touch does more than patch a friend up: anyone you revive gets back on their feet with every rad flushed out of their system." = "Только в кооперативе. Ваше прикосновение не просто подлатывает друга: каждый, кого вы поднимете, встаёт на ноги, а вся радиация выводится из его организма."
+"Co-op only. Who needs a Stimpak? You can revive a downed friend with a bottle of liquor instead. A Stimpak is used only when you have nothing to drink." = "Только в кооперативе. Кому нужен Стимпак? Поднять упавшего друга можно и бутылкой спиртного. Стимпак тратится, только когда выпить нечего."
+"Craft" = "Создать"
+"Light fire" = "Разжечь костёр"

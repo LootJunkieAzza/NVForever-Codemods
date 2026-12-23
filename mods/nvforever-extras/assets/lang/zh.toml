@@ -1,0 +1,12 @@
+# NVForever Extras in 简体中文. These lines were written for NVForever
+# (its lang/ files) and came here with the features they belong to.
+
+name = "简体中文"
+
+[words]
+"Healing Hands" = "妙手回春"
+"Quack Surgeon" = "江湖郎中"
+"Co-op only. Your touch does more than patch a friend up: anyone you revive gets back on their feet with every rad flushed out of their system." = "仅限联机。你的妙手不只是替朋友包扎：被你救起的人站起来时，体内的辐射也被全部清除。"
+"Co-op only. Who needs a Stimpak? You can revive a downed friend with a bottle of liquor instead. A Stimpak is used only when you have nothing to drink." = "仅限联机。谁还需要治疗针？你可以用一瓶烈酒救起倒地的朋友。只有身上没有酒时才会用掉治疗针。"
+"Craft" = "制作"
+"Light fire" = "点燃营火"
