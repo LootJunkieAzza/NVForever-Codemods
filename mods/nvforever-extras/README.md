@@ -23,16 +23,25 @@ on a message from the player who has just revived it.
 The perks' pictures are the game's own perk pictures (nothing is shipped): the ones
 the PERK records BetterHealing and LivingAnatomy name.
 
+### Lighting campfires (`light_campfires`, off by default)
+
+Many of the game's campfires stand cold, and the game has no way to light one. With
+the switch on, a campfire under the crosshair with no fire at it shows a second action,
+"Light fire", on Ready Item; Activate still opens crafting. Lighting places a small fire
+and an orange light at it. They are saved with the game, so a lit campfire stays lit,
+and nothing puts it out. A campfire another plugin makes from the game's campfire
+scripts counts too. The switch is read when a game starts.
+
 ## What is not in it yet
 
-The minigames and other extras (poker, arm wrestling, the drinking contest, lighting
-campfires, darts, pool, Five Finger Fillet, grass fires) move here one by one as the
+The minigames and other extras (poker, arm wrestling, the drinking contest, darts,
+pool, Five Finger Fillet, grass fires) move here one by one as the
 code-mod API each needs exists. NVForever #6538 has the list.
 
 ## Needs
 
-NVForever with Code Mods API 0.4 including `content-v04` and `coop-revive-v04`
-(NVForever #9738, #9741).
+NVForever with Code Mods API 0.4 including `content-v04`, `coop-revive-v04`,
+`second-action-v04` and `world-read-v04` (NVForever #9738, #9741, #9751).
 
 Names and descriptions are in English only for now: a code mod has no language
 files yet.

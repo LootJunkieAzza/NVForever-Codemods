@@ -2,6 +2,10 @@
 //! NVForever Extras: the content NVForever adds that the original game does not
 //! have, in one code mod (NVForever #6538). The engine has none of it built in.
 //!
+//! # Lighting campfires
+//!
+//! See [`campfire`]: a second action on a cold campfire that places a fire and a light.
+//!
 //! # Co-op perks
 //!
 //! Healing Hands and Quack Surgeon, registered through the content registry
@@ -24,6 +28,8 @@
 //!
 //! What is alcohol: an ingestible of equipment type 13 that has the base effect
 //! `ChemRedINAlcohol` (the poisons share the equipment type and lack the effect).
+
+mod campfire;
 
 use nvforever_codemod::export_codemod_v04;
 use nvforever_codemod::v02::PerkDef;
@@ -164,6 +170,7 @@ struct Extras;
 
 impl CodeModV04 for Extras {
     fn init() -> Result<(), String> {
+        campfire::init();
         let perks_on = config::get_bool("coop_perks").unwrap_or(true);
         if !perks_on {
             info("co-op perks are off in the settings");
@@ -221,6 +228,14 @@ impl CodeModV04 for Extras {
                 STATE.with_borrow_mut(|s| s.revived = Some((e.by_peer, now_hours())));
             }
         }
+    }
+
+    fn on_event_v02(event: nvforever_codemod::v02::EventV02) {
+        campfire::on_event_v02(&event);
+    }
+
+    fn on_second_action(target: u32) {
+        campfire::on_second_action(target);
     }
 
     fn on_event_v03(event: EventV03) {
