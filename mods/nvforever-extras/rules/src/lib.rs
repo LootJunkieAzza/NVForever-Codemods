@@ -8,3 +8,4 @@
 
 pub mod drink_bar;
 pub mod drink_contest;
+pub mod drink_session;
