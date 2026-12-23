@@ -10,10 +10,10 @@ crate-type = ["cdylib"]
 
 [dependencies]
 # The SDK at the NVForever revision that has `content-v04`, `coop-revive-v04`,
-# `second-action-v04`, `world-read-v04` and `lang-v04` (NVForever #9738, #9741, #9751
-# and #9754). Those are not on NVForever's main yet: move this to
+# `second-action-v04`, `world-read-v04`, `lang-v04` and `split-premades-v04`
+# (NVForever #9738, #9741, #9751, #9754 and #9755). Those are not on NVForever's main yet: move this to
 # the merge commit before the first release.
-nvforever-codemod = { git = "https://github.com/LootJunkieAzza/NVForever", rev = "eaff3726ee745a959f7bf3fa4c1d596e6b9fd1bc", features = ["v04"] }
+nvforever-codemod = { git = "https://github.com/LootJunkieAzza/NVForever", rev = "a616a754e46e2cb7db0a5a0d5000e1069707e265", features = ["v04"] }
 
 [profile.release]
 codegen-units = 1

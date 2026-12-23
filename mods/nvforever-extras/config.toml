@@ -7,3 +7,8 @@ description = "Co-op perks: Healing Hands and Quack Surgeon are offered at a lev
 type = "bool"
 default = false
 description = "Light campfires: at a campfire with no fire, Ready Item lights it; Activate still opens crafting. Applies from the next game start."
+
+[split_premades]
+type = "bool"
+default = true
+description = "Split screen: four ready-made characters (Ranger, Bruiser, Talker, Scout) for player 2 to pick. Applies from the next game start."

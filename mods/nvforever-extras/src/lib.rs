@@ -6,6 +6,10 @@
 //!
 //! See [`campfire`]: a second action on a cold campfire that places a fire and a light.
 //!
+//! # Split screen's premade characters
+//!
+//! See [`premades`]: four ready-made characters for player 2.
+//!
 //! # Co-op perks
 //!
 //! Healing Hands and Quack Surgeon, registered through the content registry
@@ -30,6 +34,7 @@
 //! `ChemRedINAlcohol` (the poisons share the equipment type and lack the effect).
 
 mod campfire;
+mod premades;
 
 use nvforever_codemod::export_codemod_v04;
 use nvforever_codemod::v02::PerkDef;
@@ -172,6 +177,7 @@ struct Extras;
 impl CodeModV04 for Extras {
     fn init() -> Result<(), String> {
         campfire::init();
+        premades::init();
         let perks_on = config::get_bool("coop_perks").unwrap_or(true);
         if !perks_on {
             info("co-op perks are off in the settings");

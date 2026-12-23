@@ -32,6 +32,14 @@ and an orange light at it. They are saved with the game, so a lit campfire stays
 and nothing puts it out. A campfire another plugin makes from the game's campfire
 scripts counts too. The switch is read when a game starts.
 
+### Split screen's premade characters (`split_premades`, on by default)
+
+In a split-screen game player 2 picks a ready-made character instead of making one:
+Ranger, Bruiser, Talker or Scout, each at level 1 with its own S.P.E.C.I.A.L., three
+tagged skills and one trait. The engine gives each what a new character leaves Doc
+Mitchell's house with, and starts it outside that house. With this part off, player 2
+has only a copy of player 1's current character.
+
 ## What is not in it yet
 
 The minigames and other extras (poker, arm wrestling, the drinking contest, darts,
@@ -41,8 +49,8 @@ code-mod API each needs exists. NVForever #6538 has the list.
 ## Needs
 
 NVForever with Code Mods API 0.4 including `content-v04`, `coop-revive-v04`,
-`second-action-v04`, `world-read-v04` and `lang-v04` (NVForever #9738, #9741, #9751,
-#9754).
+`second-action-v04`, `world-read-v04`, `lang-v04` and `split-premades-v04`
+(NVForever #9738, #9741, #9751, #9754, #9755).
 
 ## Languages
 
