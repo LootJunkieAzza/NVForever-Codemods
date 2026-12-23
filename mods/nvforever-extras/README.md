@@ -40,10 +40,17 @@ tagged skills and one trait. The engine gives each what a new character leaves D
 Mitchell's house with, and starts it outside that house. With this part off, player 2
 has only a copy of player 1's current character.
 
+### The drinking contest (in progress, not playable)
+
+The contest's rules are in `rules/` (the circles, the drinks, the pushes, Endurance, the
+NPC drinkers; the same on every machine from one seed), with their tests. The rest is
+not written: the bottle on the Prospector Saloon's bar, the stake page, the screen, the
+marks, passing out, the win shot, and co-op.
+
 ## What is not in it yet
 
-The minigames and other extras (poker, arm wrestling, the drinking contest, darts,
-pool, Five Finger Fillet, grass fires) move here one by one as the
+The minigames and other extras (poker, arm wrestling, the rest of the drinking contest,
+darts, pool, Five Finger Fillet, grass fires) move here one by one as the
 code-mod API each needs exists. NVForever #6538 has the list.
 
 ## Needs
@@ -51,6 +58,11 @@ code-mod API each needs exists. NVForever #6538 has the list.
 NVForever with Code Mods API 0.4 including `content-v04`, `coop-revive-v04`,
 `second-action-v04`, `world-read-v04`, `lang-v04` and `split-premades-v04`
 (NVForever #9738, #9741, #9751, #9754, #9755).
+
+## Building and testing
+
+`cargo build --release --target wasm32-wasip2` builds the mod. `cargo test` in `rules/`
+runs the games' rules on your machine; the mod itself only runs inside the game.
 
 ## Languages
 

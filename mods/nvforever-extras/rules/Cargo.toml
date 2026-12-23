@@ -1,0 +1,13 @@
+[package]
+name = "nvforever-extras-rules"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+description = "The rules of NVForever Extras' games: plain Rust with no game calls, so they are tested on the machine that builds them."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+# Standalone crate, not part of any workspace above it.
+[workspace]
