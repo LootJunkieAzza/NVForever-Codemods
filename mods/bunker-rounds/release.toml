@@ -1,0 +1,2 @@
+tier = "gameplay"
+changelog = "First release: round-based zombie survival in a bunker built at run time. Needs API 0.3.1."
